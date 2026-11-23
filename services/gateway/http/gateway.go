@@ -36,17 +36,17 @@ type WorkflowDispatcher interface {
 
 // GatewayConfig holds dependencies and configuration for API Gateway v1.
 type GatewayConfig struct {
-	JWTValidator       *auth.TokenValidator
-	RateLimiter        *ratelimit.Limiter
-	RegistryClient     ardav1.AgentRegistryServiceClient
-	RegistryHandler    http.Handler
-	RegistryService    RegistryService
-	ReliabilityService proxy.ReliabilityService
-	ExecutionClient    proxy.ExecutionClient
-	TemporalClient     WorkflowDispatcher
-	CredentialHandler  *credentials.Handler
-	IdentityHandler    *identity.Handler
-	IdentityService    *identity.Service
+	JWTValidator          *auth.TokenValidator
+	RateLimiter           *ratelimit.Limiter
+	RegistryClient        ardav1.AgentRegistryServiceClient
+	RegistryHandler       http.Handler
+	RegistryService       RegistryService
+	ReliabilityService    proxy.ReliabilityService
+	ExecutionClient       proxy.ExecutionClient
+	TemporalClient        WorkflowDispatcher
+	CredentialHandler     *credentials.Handler
+	IdentityHandler       *identity.Handler
+	IdentityService       *identity.Service
 	ToolsHandler          *ToolsHandler
 	AgentRuntime          agentruntime.AgentRuntime
 	ReviewClient          ardav1.ReviewServiceClient

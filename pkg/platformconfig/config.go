@@ -9,11 +9,11 @@ import (
 
 // Canonical platform configuration keys.
 const (
-	KeyGatewayRateLimitDefault    = "gateway.rate_limit.default"
+	KeyGatewayRateLimitDefault     = "gateway.rate_limit.default"
 	KeyCalibrationSamplingInterval = "calibration.sampling_interval"
 	KeyReliabilityDefaultThreshold = "reliability.default_threshold"
-	KeyRetrievalTopK              = "retrieval.top_k"
-	KeyRuntimeCheckpointRetention = "runtime.checkpoint.retention"
+	KeyRetrievalTopK               = "retrieval.top_k"
+	KeyRuntimeCheckpointRetention  = "runtime.checkpoint.retention"
 )
 
 // Item represents a single persisted platform configuration parameter.
