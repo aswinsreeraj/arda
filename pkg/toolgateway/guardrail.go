@@ -86,7 +86,7 @@ func (g *DestructiveOperationGuardrail) Evaluate(ctx context.Context, evalCtx Gu
 		case string:
 			upper := strings.ToUpper(val)
 			for _, keyword := range g.disallowedKeywords {
-				if strings.Contains(upper, keyword) {
+				if strings.Contains(upper, strings.ToUpper(keyword)) {
 					return &GuardrailDenialError{
 						Rule:       "destructive_operation",
 						Reason:     fmt.Sprintf("argument contains forbidden destructive pattern: %s", keyword),

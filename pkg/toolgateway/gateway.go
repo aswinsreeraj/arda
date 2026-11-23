@@ -436,7 +436,12 @@ func (g *Gateway) ExecuteTool(ctx context.Context, req agentruntime.ToolExecutio
 		Status:         StatusPending,
 		CreatedAt:      time.Now().UTC(),
 	}
-	_ = g.store.SaveInvocation(ctx, inv)
+	if existingInv != nil {
+		inv.CreatedAt = existingInv.CreatedAt
+		_ = g.store.UpdateInvocation(ctx, inv)
+	} else {
+		_ = g.store.SaveInvocation(ctx, inv)
+	}
 
 	// Dispatch to tool handler
 	handler, ok := g.handlers.Get(tool.HandlerID)

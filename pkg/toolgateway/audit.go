@@ -13,6 +13,7 @@ var SensitiveKeyPatterns = []string{
 	"password",
 	"token",
 	"credential",
+	"auth",
 	"authorization",
 	"private",
 	"passphrase",
@@ -41,6 +42,17 @@ func RedactSensitiveData(input map[string]any) map[string]any {
 		}
 
 		switch val := v.(type) {
+		case string:
+			trimmed := strings.TrimSpace(val)
+			lowerVal := strings.ToLower(trimmed)
+			if strings.HasPrefix(lowerVal, "bearer ") ||
+				strings.HasPrefix(trimmed, "sk-") ||
+				strings.HasPrefix(trimmed, "ghp_") ||
+				strings.HasPrefix(lowerVal, "s.vault") {
+				result[k] = "[REDACTED]"
+			} else {
+				result[k] = v
+			}
 		case map[string]any:
 			result[k] = RedactSensitiveData(val)
 		case []any:
@@ -56,6 +68,17 @@ func redactSlice(input []any) []any {
 	res := make([]any, len(input))
 	for i, item := range input {
 		switch v := item.(type) {
+		case string:
+			trimmed := strings.TrimSpace(v)
+			lowerVal := strings.ToLower(trimmed)
+			if strings.HasPrefix(lowerVal, "bearer ") ||
+				strings.HasPrefix(trimmed, "sk-") ||
+				strings.HasPrefix(trimmed, "ghp_") ||
+				strings.HasPrefix(lowerVal, "s.vault") {
+				res[i] = "[REDACTED]"
+			} else {
+				res[i] = v
+			}
 		case map[string]any:
 			res[i] = RedactSensitiveData(v)
 		case []any:
