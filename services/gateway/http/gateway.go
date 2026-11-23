@@ -84,6 +84,7 @@ func NewGateway(cfg GatewayConfig) http.Handler {
 	}
 
 	router := gin.New()
+	router.Use(TracingMiddleware())
 	router.Use(LoggingMiddleware())
 	router.Use(func(c *gin.Context) {
 		origin := c.Request.Header.Get("Origin")
@@ -93,7 +94,8 @@ func NewGateway(cfg GatewayConfig) http.Handler {
 			c.Writer.Header().Set("Access-Control-Allow-Origin", "*")
 		}
 		c.Writer.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, X-Tenant-ID")
+		c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, X-Tenant-ID, traceparent, tracestate")
+		c.Writer.Header().Set("Access-Control-Expose-Headers", "traceparent, tracestate, X-Request-ID")
 		c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
 
 		if c.Request.Method == http.MethodOptions {

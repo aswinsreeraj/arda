@@ -6,10 +6,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aswinsreeraj/arda/pkg/telemetry"
 	"github.com/google/uuid"
 	namespacepb "go.temporal.io/api/namespace/v1"
 	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/interceptor"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
@@ -31,9 +33,16 @@ func NewClient(cfg Config) (*Client, error) {
 		cfg.TaskQueue = DefaultTaskQueue
 	}
 
+	tracingInterceptor, err := telemetry.NewTemporalTracingInterceptor()
+	var interceptors []interceptor.ClientInterceptor
+	if err == nil && tracingInterceptor != nil {
+		interceptors = append(interceptors, tracingInterceptor)
+	}
+
 	c, err := client.Dial(client.Options{
-		HostPort:  cfg.Address,
-		Namespace: cfg.Namespace,
+		HostPort:     cfg.Address,
+		Namespace:    cfg.Namespace,
+		Interceptors: interceptors,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to temporal server at %s: %w", cfg.Address, err)

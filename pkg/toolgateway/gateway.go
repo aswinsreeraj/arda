@@ -9,8 +9,11 @@ import (
 
 	"github.com/aswinsreeraj/arda/pkg/agentruntime"
 	"github.com/aswinsreeraj/arda/pkg/jsonschema"
+	"github.com/aswinsreeraj/arda/pkg/telemetry"
 	"github.com/aswinsreeraj/arda/services/registry/domain"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -74,8 +77,30 @@ func NewGateway(cfg GatewayConfig) *Gateway {
 }
 
 // ExecuteTool evaluates governance rules and dispatches authorized tool invocations.
-func (g *Gateway) ExecuteTool(ctx context.Context, req agentruntime.ToolExecutionRequest) (agentruntime.ToolExecutionResponse, error) {
+func (g *Gateway) ExecuteTool(ctx context.Context, req agentruntime.ToolExecutionRequest) (resp agentruntime.ToolExecutionResponse, err error) {
 	startTime := time.Now().UTC()
+
+	tr := telemetry.Tracer("arda-tool-gateway")
+	ctx, span := tr.Start(ctx, "tool_gateway.execute_tool",
+		trace.WithSpanKind(trace.SpanKindInternal),
+		trace.WithAttributes(
+			attribute.String("tool.name", req.ToolName),
+			attribute.String("execution.id", req.ExecutionID),
+			attribute.String("tenant.id", req.TenantID.String()),
+			attribute.String("agent.id", req.AgentID.String()),
+			attribute.String("agent.version_id", req.AgentVersionID.String()),
+		),
+	)
+	defer func() {
+		span.SetAttributes(
+			attribute.Bool("tool.allowed", resp.Allowed),
+			attribute.String("tool.denial_code", string(resp.DenialCode)),
+		)
+		if err != nil {
+			span.RecordError(err)
+		}
+		span.End()
+	}()
 
 	// Validate request and execution context
 	if err := req.Validate(); err != nil {

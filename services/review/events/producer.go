@@ -7,7 +7,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aswinsreeraj/arda/pkg/telemetry"
 	"github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // EventProducer abstracts message publication to Redpanda/Kafka.
@@ -61,8 +65,18 @@ func (p *KafkaProducer) getWriter(topic string) *kafka.Writer {
 	return w
 }
 
-// Publish delivers a message to the specified topic.
+// Publish delivers a message to the specified topic, injecting W3C TraceContext headers.
 func (p *KafkaProducer) Publish(ctx context.Context, topic string, key string, payload []byte, headers map[string]string) error {
+	ctx, span := telemetry.StartSpan(ctx, "redpanda.producer", "redpanda.publish",
+		trace.WithSpanKind(trace.SpanKindProducer),
+		trace.WithAttributes(
+			attribute.String("messaging.system", "kafka"),
+			attribute.String("messaging.destination", topic),
+			attribute.String("messaging.kafka.message_key", key),
+		),
+	)
+	defer span.End()
+
 	w := p.getWriter(topic)
 
 	var kafkaHeaders []kafka.Header
@@ -72,6 +86,7 @@ func (p *KafkaProducer) Publish(ctx context.Context, topic string, key string, p
 			Value: []byte(v),
 		})
 	}
+	telemetry.InjectKafkaHeaders(ctx, &kafkaHeaders)
 
 	msg := kafka.Message{
 		Key:     []byte(key),
@@ -81,8 +96,11 @@ func (p *KafkaProducer) Publish(ctx context.Context, topic string, key string, p
 	}
 
 	if err := w.WriteMessages(ctx, msg); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return fmt.Errorf("failed to write message to topic %s: %w", topic, err)
 	}
+	span.SetStatus(codes.Ok, "")
 	return nil
 }
 

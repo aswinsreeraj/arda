@@ -9,6 +9,7 @@ import (
 	"github.com/aswinsreeraj/arda/services/review/domain"
 	"github.com/aswinsreeraj/arda/services/review/service"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -29,6 +30,7 @@ func NewServer(svc *service.Service, opts ...grpc.ServerOption) *Server {
 		registrygrpc.InternalAuthInterceptor(),
 	}
 	serverOpts := append([]grpc.ServerOption{
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.ChainUnaryInterceptor(unaryInterceptors...),
 	}, opts...)
 

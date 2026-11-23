@@ -7,6 +7,10 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/aswinsreeraj/arda/pkg/telemetry"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -136,4 +140,24 @@ func (d *DB) Close() error {
 		return err
 	}
 	return sqlDB.Close()
+}
+
+// WithTrace wraps a database query/transaction within an OpenTelemetry span.
+func WithTrace[T any](ctx context.Context, opName string, fn func(ctx context.Context) (T, error)) (T, error) {
+	tr := telemetry.Tracer("arda-database")
+	ctx, span := tr.Start(ctx, "db."+opName,
+		trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(
+			attribute.String("db.system", "postgresql"),
+			attribute.String("db.operation", opName),
+		),
+	)
+	defer span.End()
+
+	res, err := fn(ctx)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+	}
+	return res, err
 }

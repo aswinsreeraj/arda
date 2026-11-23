@@ -9,8 +9,11 @@ import (
 	"time"
 
 	reviewevents "github.com/aswinsreeraj/arda/services/review/events"
+	"github.com/aswinsreeraj/arda/pkg/telemetry"
 	"github.com/google/uuid"
 	"github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // RedpandaConsumer subscribes to review lifecycle topics in Redpanda and fans out
@@ -93,6 +96,18 @@ func (c *RedpandaConsumer) consumeTopic(ctx context.Context, topic string) {
 			continue
 		}
 
+		msgCtx := telemetry.ExtractKafkaHeaders(ctx, msg.Headers)
+		tr := telemetry.Tracer("arda-gateway-ws")
+		msgCtx, span := tr.Start(msgCtx, "redpanda.consume",
+			trace.WithSpanKind(trace.SpanKindConsumer),
+			trace.WithAttributes(
+				attribute.String("messaging.system", "redpanda"),
+				attribute.String("messaging.destination", topic),
+				attribute.Int64("messaging.message_offset", msg.Offset),
+				attribute.Int("messaging.message_partition", msg.Partition),
+			),
+		)
 		c.hub.BroadcastRawEvent(topic, msg.Value)
+		span.End()
 	}
 }

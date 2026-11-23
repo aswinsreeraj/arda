@@ -5,7 +5,9 @@ import (
 
 	ardav1 "github.com/aswinsreeraj/arda/gen/go/arda/v1"
 	"github.com/aswinsreeraj/arda/pkg/agentruntime"
+	"github.com/aswinsreeraj/arda/pkg/telemetry"
 	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/interceptor"
 	"go.temporal.io/sdk/worker"
 )
 
@@ -70,12 +72,19 @@ func NewWorker(cfg Config, c client.Client, opts ...WorkerOption) (*Worker, erro
 		agentActivities.SetReviewClient(optsStruct.reviewClient)
 	}
 
+	tracingInterceptor, _ := telemetry.NewTemporalTracingInterceptor()
+
 	var ownsClient bool
 	if c == nil {
+		var clientInterceptors []interceptor.ClientInterceptor
+		if tracingInterceptor != nil {
+			clientInterceptors = append(clientInterceptors, tracingInterceptor)
+		}
 		var err error
 		c, err = client.Dial(client.Options{
-			HostPort:  cfg.Address,
-			Namespace: cfg.Namespace,
+			HostPort:     cfg.Address,
+			Namespace:    cfg.Namespace,
+			Interceptors: clientInterceptors,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("failed to connect to temporal server at %s: %w", cfg.Address, err)
@@ -83,7 +92,14 @@ func NewWorker(cfg Config, c client.Client, opts ...WorkerOption) (*Worker, erro
 		ownsClient = true
 	}
 
-	w := worker.New(c, cfg.TaskQueue, worker.Options{})
+	var workerInterceptors []interceptor.WorkerInterceptor
+	if tracingInterceptor != nil {
+		workerInterceptors = append(workerInterceptors, tracingInterceptor)
+	}
+
+	w := worker.New(c, cfg.TaskQueue, worker.Options{
+		Interceptors: workerInterceptors,
+	})
 
 	// Register workflows and activities
 	w.RegisterWorkflow(NoopWorkflow)

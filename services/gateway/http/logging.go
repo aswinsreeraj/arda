@@ -2,13 +2,18 @@ package http
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"strings"
 	"time"
 
+	"github.com/aswinsreeraj/arda/pkg/telemetry"
 	"github.com/aswinsreeraj/arda/services/gateway/auth"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type reqIDKey string
@@ -70,5 +75,47 @@ func LoggingMiddleware() gin.HandlerFunc {
 			userIDStr,
 			roleStr,
 		)
+	}
+}
+
+// TracingMiddleware extracts incoming W3C TraceContext headers and creates an OpenTelemetry HTTP server span.
+func TracingMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ctx := telemetry.ExtractHTTPHeaders(c.Request.Context(), c.Request.Header)
+
+		spanName := fmt.Sprintf("HTTP %s %s", c.Request.Method, c.FullPath())
+		if c.FullPath() == "" {
+			spanName = fmt.Sprintf("HTTP %s %s", c.Request.Method, c.Request.URL.Path)
+		}
+
+		ctx, span := telemetry.StartSpan(ctx, "api-gateway", spanName,
+			trace.WithSpanKind(trace.SpanKindServer),
+			trace.WithAttributes(
+				attribute.String("http.method", c.Request.Method),
+				attribute.String("http.url", c.Request.URL.String()),
+				attribute.String("http.route", c.FullPath()),
+				attribute.String("http.client_ip", c.ClientIP()),
+			),
+		)
+		defer span.End()
+
+		c.Request = c.Request.WithContext(ctx)
+
+		// Echo traceparent in response header for downstream frontend correlation
+		telemetry.InjectHTTPHeaders(ctx, c.Writer.Header())
+
+		c.Next()
+
+		status := c.Writer.Status()
+		span.SetAttributes(attribute.Int("http.status_code", status))
+		if status >= 500 {
+			span.SetStatus(codes.Error, fmt.Sprintf("HTTP error status %d", status))
+		} else {
+			span.SetStatus(codes.Ok, "")
+		}
+
+		if identity, ok := auth.IdentityFromContext(c.Request.Context()); ok {
+			span.SetAttributes(attribute.String("tenant.id", identity.TenantID.String()))
+		}
 	}
 }

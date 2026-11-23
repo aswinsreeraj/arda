@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/aswinsreeraj/arda/pkg/telemetry"
 	"github.com/aswinsreeraj/arda/pkg/toolgateway"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // MCPHandlerIDPrefix is the standard prefix for MCP handlers registered in the Tool Gateway.
@@ -59,6 +62,20 @@ func (h *ToolHandler) Execute(ctx context.Context, execCtx toolgateway.HandlerEx
 			toolName = execCtx.ToolName
 		}
 	}
+
+	tr := telemetry.Tracer("arda-mcp-handler")
+	ctx, span := tr.Start(ctx, "mcp.execute_tool",
+		trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(
+			attribute.String("tool.name", toolName),
+			attribute.String("mcp.connection_id", connID),
+			attribute.String("execution.id", execCtx.ExecutionID),
+			attribute.String("tenant.id", execCtx.TenantID.String()),
+			attribute.String("agent.id", execCtx.AgentID.String()),
+			attribute.String("agent.version_id", execCtx.AgentVersionID.String()),
+		),
+	)
+	defer span.End()
 
 	opts := CallToolOptions{
 		TenantID:       execCtx.TenantID,

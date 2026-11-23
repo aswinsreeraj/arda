@@ -8,8 +8,11 @@ import (
 
 	ardav1 "github.com/aswinsreeraj/arda/gen/go/arda/v1"
 	"github.com/aswinsreeraj/arda/pkg/agentruntime"
+	"github.com/aswinsreeraj/arda/pkg/telemetry"
 	registrygrpc "github.com/aswinsreeraj/arda/services/registry/grpc"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/log"
 	temporalerr "go.temporal.io/sdk/temporal"
@@ -128,6 +131,19 @@ func (a *AgentActivities) getLogger(ctx context.Context) (l log.Logger) {
 // It maps ARDA execution identifiers and forwards context.Context to the runtime.
 // Raw errors and user payloads are not logged or leaked in public error messages to prevent credential leakage.
 func (a *AgentActivities) AgentExecutionActivity(ctx context.Context, input AgentExecutionActivityInput) (AgentExecutionActivityResult, error) {
+	tr := telemetry.Tracer("arda-temporal-worker")
+	ctx, span := tr.Start(ctx, "temporal.activity.AgentExecutionActivity",
+		trace.WithSpanKind(trace.SpanKindInternal),
+		trace.WithAttributes(
+			attribute.String("activity.name", "AgentExecutionActivity"),
+			attribute.String("execution.id", input.ExecutionID),
+			attribute.String("tenant.id", input.TenantID.String()),
+			attribute.String("agent.id", input.AgentID.String()),
+			attribute.String("agent.version_id", input.AgentVersionID.String()),
+		),
+	)
+	defer span.End()
+
 	logger := a.getLogger(ctx)
 	logger.Info("Starting AgentExecutionActivity",
 		"tenant_id", input.TenantID,

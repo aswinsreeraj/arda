@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	ardav1 "github.com/aswinsreeraj/arda/gen/go/arda/v1"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
@@ -26,6 +27,7 @@ func NewReviewClient(addr string) (*ReviewClient, error) {
 
 	conn, err := grpc.NewClient(addr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to dial review service at %s: %w", addr, err)
