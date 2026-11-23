@@ -11,13 +11,10 @@ import (
 )
 
 func TestWorker_ConstructorDefaults(t *testing.T) {
-	cfg := temporal.Config{
-		Address:   "127.0.0.1:59999",
-		Namespace: "default",
-		TaskQueue: "test-task-queue",
-	}
+	cfg := temporal.ConfigFromEnv()
+	cfg.TaskQueue = "test-task-queue"
 
-	// Dialing an offline address creates a valid client handle without blocking in Temporal SDK
+	// Connect to local Temporal server if available, or skip cleanly
 	c, err := client.Dial(client.Options{
 		HostPort:  cfg.Address,
 		Namespace: cfg.Namespace,
@@ -44,11 +41,8 @@ func TestWorker_ConstructorDefaults(t *testing.T) {
 }
 
 func TestWorker_ConstructorWithCustomRuntime(t *testing.T) {
-	cfg := temporal.Config{
-		Address:   "127.0.0.1:59999",
-		Namespace: "default",
-		TaskQueue: "test-custom-queue",
-	}
+	cfg := temporal.ConfigFromEnv()
+	cfg.TaskQueue = "test-custom-queue"
 
 	c, err := client.Dial(client.Options{
 		HostPort:  cfg.Address,
@@ -93,11 +87,8 @@ func TestWorker_ConstructorWithCustomRuntime(t *testing.T) {
 }
 
 func TestWorker_DirectRuntimeExecution(t *testing.T) {
-	cfg := temporal.Config{
-		Address:   "127.0.0.1:59999",
-		Namespace: "default",
-		TaskQueue: "test-queue",
-	}
+	cfg := temporal.ConfigFromEnv()
+	cfg.TaskQueue = "test-queue"
 
 	c, err := client.Dial(client.Options{
 		HostPort:  cfg.Address,

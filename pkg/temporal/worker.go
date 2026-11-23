@@ -33,10 +33,11 @@ func WithReviewClient(rc ardav1.ReviewServiceClient) WorkerOption {
 
 // Worker wraps a Temporal worker that registers and executes ARDA workflows and activities.
 type Worker struct {
-	client  client.Client
-	worker  worker.Worker
-	config  Config
-	runtime agentruntime.AgentRuntime
+	client     client.Client
+	worker     worker.Worker
+	config     Config
+	runtime    agentruntime.AgentRuntime
+	ownsClient bool
 }
 
 // NewWorker initializes a new Temporal worker listening on the configured task queue.
@@ -90,13 +91,12 @@ func NewWorker(cfg Config, c client.Client, opts ...WorkerOption) (*Worker, erro
 	w.RegisterActivity(NoopActivity)
 	w.RegisterActivity(agentActivities.AgentExecutionActivity)
 
-	_ = ownsClient // retained for client lifecycle clarity
-
 	return &Worker{
-		client:  c,
-		worker:  w,
-		config:  cfg,
-		runtime: rt,
+		client:     c,
+		worker:     w,
+		config:     cfg,
+		runtime:    rt,
+		ownsClient: ownsClient,
 	}, nil
 }
 
@@ -121,12 +121,12 @@ func (w *Worker) Run(interruptCh <-chan interface{}) error {
 	return nil
 }
 
-// Stop gracefully stops the worker and closes the underlying client connection.
+// Stop gracefully stops the worker and closes the underlying client connection if owned by the worker.
 func (w *Worker) Stop() {
 	if w.worker != nil {
 		w.worker.Stop()
 	}
-	if w.client != nil {
+	if w.ownsClient && w.client != nil {
 		w.client.Close()
 	}
 }

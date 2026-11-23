@@ -196,7 +196,31 @@ func AgentExecutionWorkflow(ctx workflow.Context, input AgentExecutionInput) (Ag
 
 		signalChan := workflow.GetSignalChannel(ctx, HumanReviewSignalName)
 		var resolution HumanResolutionSignalPayload
-		signalChan.Receive(ctx, &resolution)
+		var signaled bool
+
+		selector := workflow.NewSelector(ctx)
+		selector.AddReceive(signalChan, func(c workflow.ReceiveChannel, more bool) {
+			c.Receive(ctx, &resolution)
+			signaled = true
+		})
+		selector.AddReceive(ctx.Done(), func(c workflow.ReceiveChannel, more bool) {
+			logger.Info("Workflow canceled while awaiting human review", "workflow_id", info.WorkflowExecution.ID)
+		})
+		selector.Select(ctx)
+
+		if ctx.Err() != nil && !signaled {
+			logger.Info("Workflow execution canceled", "workflow_id", info.WorkflowExecution.ID)
+			return AgentExecutionResult{
+				WorkflowID:     info.WorkflowExecution.ID,
+				RunID:          info.WorkflowExecution.RunID,
+				TenantID:       input.TenantID,
+				AgentID:        input.AgentID,
+				AgentVersionID: input.AgentVersionID,
+				Status:         "CANCELED",
+				Reason:         "workflow execution canceled while awaiting human review",
+				Escalation:     actResult.Escalation,
+			}, ctx.Err()
+		}
 
 		logger.Info("Received human resolution signal",
 			"workflow_id", info.WorkflowExecution.ID,
