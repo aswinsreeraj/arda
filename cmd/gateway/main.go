@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/aswinsreeraj/arda/pkg/database"
+	"github.com/aswinsreeraj/arda/pkg/metrics"
+	"github.com/aswinsreeraj/arda/pkg/telemetry"
 	"github.com/aswinsreeraj/arda/services/gateway"
 )
 
@@ -80,6 +82,18 @@ func main() {
 	}
 	defer db.Close()
 
+	// Initialize OpenTelemetry distributed tracing and service availability
+	_, shutdownTracer, _ := telemetry.InitTracer(telemetry.Config{
+		ServiceName: "gateway",
+		Environment: "development",
+		Version:     "0.1.0",
+		Endpoint:    os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
+	})
+	if shutdownTracer != nil {
+		defer func() { _ = shutdownTracer(context.Background()) }()
+	}
+	metrics.SetServiceUp("gateway", true)
+
 	cfg := gateway.Config{
 		Port:                   port,
 		JWTSecret:              []byte(jwtSecretStr),
@@ -107,7 +121,11 @@ func main() {
 		log.Fatalf("Failed to initialize API Gateway: %v", err)
 	}
 
-	addr := fmt.Sprintf("127.0.0.1:%s", port)
+	host := os.Getenv("HOST")
+	if host == "" {
+		host = "0.0.0.0"
+	}
+	addr := fmt.Sprintf("%s:%s", host, port)
 	httpServer := &http.Server{
 		Addr:         addr,
 		Handler:      server.Handler,

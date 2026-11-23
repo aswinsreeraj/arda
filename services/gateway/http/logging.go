@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aswinsreeraj/arda/pkg/logger"
+	"github.com/aswinsreeraj/arda/pkg/metrics"
 	"github.com/aswinsreeraj/arda/pkg/telemetry"
 	"github.com/aswinsreeraj/arda/services/gateway/auth"
 	"github.com/gin-gonic/gin"
@@ -64,6 +66,30 @@ func LoggingMiddleware() gin.HandlerFunc {
 			userIDStr = identity.UserID
 			roleStr = string(identity.Role)
 		}
+
+		route := c.FullPath()
+		if route == "" {
+			route = c.Request.URL.Path
+		}
+		metrics.RecordHTTPRequest("gateway", c.Request.Method, route, c.Writer.Status(), tenantIDStr, duration)
+
+		logCtx := context.WithValue(c.Request.Context(), "tenant_id", tenantIDStr)
+		level := logger.LevelInfo
+		if c.Writer.Status() >= 500 {
+			level = logger.LevelError
+		} else if c.Writer.Status() >= 400 {
+			level = logger.LevelWarn
+		}
+		logger.Default().Log(logCtx, level, fmt.Sprintf("%s %s %d", c.Request.Method, route, c.Writer.Status()), nil, map[string]any{
+			"method":      c.Request.Method,
+			"path":        c.Request.URL.Path,
+			"route":       route,
+			"status_code": c.Writer.Status(),
+			"duration_ms": duration.Milliseconds(),
+			"user_id":     userIDStr,
+			"role":        roleStr,
+			"request_id":  reqID,
+		})
 
 		log.Printf("[GATEWAY] req_id=%s method=%s path=%s status=%d duration_ms=%d tenant_id=%s user_id=%s role=%s",
 			reqID,

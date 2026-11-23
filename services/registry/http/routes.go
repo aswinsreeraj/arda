@@ -3,7 +3,9 @@ package http
 import (
 	"net/http"
 
+	"github.com/aswinsreeraj/arda/pkg/metrics"
 	"github.com/gin-gonic/gin"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 // RegisterRoutes builds and returns the *gin.Engine for the Agent Registry.
@@ -12,8 +14,12 @@ func RegisterRoutes(h *Handler, resolver TenantResolver) *gin.Engine {
 
 	// Health check endpoint (public, unauthenticated)
 	router.GET("/healthz", func(c *gin.Context) {
+		metrics.SetServiceUp("registry", true)
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
+
+	// Prometheus metrics endpoint
+	router.GET("/metrics", gin.WrapH(promhttp.Handler()))
 
 	// Protected Agent Registry endpoints
 	if resolver == nil {

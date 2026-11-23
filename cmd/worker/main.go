@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -15,7 +17,9 @@ import (
 	"github.com/aswinsreeraj/arda/pkg/database"
 	"github.com/aswinsreeraj/arda/pkg/mcp"
 	"github.com/aswinsreeraj/arda/pkg/mcp/simulator"
+	"github.com/aswinsreeraj/arda/pkg/metrics"
 	"github.com/aswinsreeraj/arda/pkg/platformconfig"
+	"github.com/aswinsreeraj/arda/pkg/telemetry"
 	"github.com/aswinsreeraj/arda/pkg/temporal"
 	"github.com/aswinsreeraj/arda/pkg/toolgateway"
 	"github.com/aswinsreeraj/arda/pkg/vault"
@@ -24,6 +28,7 @@ import (
 	reviewservice "github.com/aswinsreeraj/arda/services/review/service"
 	reviewstore "github.com/aswinsreeraj/arda/services/review/store"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
@@ -77,6 +82,41 @@ func main() {
 	log.Printf("  Namespace:        %s", cfg.Namespace)
 	log.Printf("  Task Queue:       %s", cfg.TaskQueue)
 	log.Printf("  Registry Address: %s", *registryAddrFlag)
+
+	// Expose Prometheus metrics endpoint on port 9091
+	metricsPort := os.Getenv("METRICS_PORT")
+	if metricsPort == "" {
+		metricsPort = "9091"
+	}
+	metricsMux := http.NewServeMux()
+	metricsMux.Handle("/metrics", promhttp.Handler())
+	metricsMux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		metrics.SetServiceUp("worker", true)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	})
+	go func() {
+		metrics.SetServiceUp("worker", true)
+		metricsHost := os.Getenv("METRICS_HOST")
+		if metricsHost == "" {
+			metricsHost = "0.0.0.0"
+		}
+		log.Printf("Worker Prometheus metrics listening on http://%s:%s/metrics", metricsHost, metricsPort)
+		if err := http.ListenAndServe(fmt.Sprintf("%s:%s", metricsHost, metricsPort), metricsMux); err != nil {
+			log.Printf("Worker metrics HTTP server ended: %v", err)
+		}
+	}()
+
+	// Initialize OpenTelemetry distributed tracing
+	_, shutdownTracer, _ := telemetry.InitTracer(telemetry.Config{
+		ServiceName: "worker",
+		Environment: "development",
+		Version:     "0.1.0",
+		Endpoint:    os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
+	})
+	if shutdownTracer != nil {
+		defer func() { _ = shutdownTracer(context.Background()) }()
+	}
 
 	// Agent Registry gRPC connection
 	regProxyClient, err := proxy.NewRegistryClient(*registryAddrFlag)

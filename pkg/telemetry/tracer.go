@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/segmentio/kafka-go"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -70,11 +72,28 @@ func InitTracer(cfg Config) (*sdktrace.TracerProvider, func(context.Context) err
 		return nil, nil, fmt.Errorf("failed to create otel resource: %w", err)
 	}
 
-	tp := sdktrace.NewTracerProvider(
+	var tpOpts []sdktrace.TracerProviderOption
+	tpOpts = append(tpOpts,
 		sdktrace.WithResource(res),
-		// Sampler: sample everything for full distributed trace fidelity
 		sdktrace.WithSampler(sdktrace.AlwaysSample()),
 	)
+
+	endpoint := cfg.Endpoint
+	if endpoint == "" {
+		endpoint = os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	}
+	if endpoint != "" {
+		cleanEndpoint := strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://")
+		exporter, err := otlptracehttp.New(context.Background(),
+			otlptracehttp.WithEndpoint(cleanEndpoint),
+			otlptracehttp.WithInsecure(),
+		)
+		if err == nil && exporter != nil {
+			tpOpts = append(tpOpts, sdktrace.WithBatcher(exporter))
+		}
+	}
+
+	tp := sdktrace.NewTracerProvider(tpOpts...)
 
 	otel.SetTracerProvider(tp)
 	otel.SetTextMapPropagator(Propagator)

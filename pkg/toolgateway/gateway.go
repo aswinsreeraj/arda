@@ -9,6 +9,7 @@ import (
 
 	"github.com/aswinsreeraj/arda/pkg/agentruntime"
 	"github.com/aswinsreeraj/arda/pkg/jsonschema"
+	"github.com/aswinsreeraj/arda/pkg/metrics"
 	"github.com/aswinsreeraj/arda/pkg/telemetry"
 	"github.com/aswinsreeraj/arda/services/registry/domain"
 	"github.com/google/uuid"
@@ -99,6 +100,16 @@ func (g *Gateway) ExecuteTool(ctx context.Context, req agentruntime.ToolExecutio
 		if err != nil {
 			span.RecordError(err)
 		}
+		duration := time.Since(startTime)
+		statusStr := "success"
+		if !resp.Allowed {
+			statusStr = "blocked"
+			metrics.RecordBlockedTool(req.TenantID.String(), req.ToolName, string(resp.DenialCode))
+			if resp.DenialCode == DenialCodeUnauthorized || resp.DenialCode == DenialCodeUnauthenticated {
+				metrics.ToolAuthFailuresTotal.WithLabelValues(req.TenantID.String(), req.ToolName, string(resp.DenialCode)).Inc()
+			}
+		}
+		metrics.RecordToolInvocation(req.TenantID.String(), req.AgentID.String(), req.ToolName, statusStr, duration)
 		span.End()
 	}()
 

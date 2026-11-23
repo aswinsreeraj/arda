@@ -10,6 +10,7 @@ import (
 
 	ardav1 "github.com/aswinsreeraj/arda/gen/go/arda/v1"
 	"github.com/aswinsreeraj/arda/pkg/agentruntime"
+	"github.com/aswinsreeraj/arda/pkg/metrics"
 	"github.com/aswinsreeraj/arda/pkg/temporal"
 	"github.com/aswinsreeraj/arda/services/execution"
 	"github.com/aswinsreeraj/arda/services/gateway/auth"
@@ -21,6 +22,7 @@ import (
 	registrygrpc "github.com/aswinsreeraj/arda/services/registry/grpc"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.temporal.io/sdk/client"
 )
 
@@ -107,8 +109,12 @@ func NewGateway(cfg GatewayConfig) http.Handler {
 
 	// Public health check route
 	router.GET("/healthz", func(c *gin.Context) {
+		metrics.SetServiceUp("gateway", true)
 		WriteJSON(c.Writer, http.StatusOK, map[string]string{"status": "ok"})
 	})
+
+	// Prometheus metrics endpoint
+	router.GET("/metrics", gin.WrapH(promhttp.Handler()))
 
 	// Tenant-scoped WebSocket notifications for the Human Review Queue.
 	// Authenticated via Bearer header or first-message JWT handshake (never URL query params).

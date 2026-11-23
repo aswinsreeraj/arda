@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/aswinsreeraj/arda/pkg/jsonschema"
+	"github.com/aswinsreeraj/arda/pkg/metrics"
 	"github.com/aswinsreeraj/arda/pkg/vault"
 	"github.com/aswinsreeraj/arda/services/registry/domain"
 	"github.com/google/uuid"
@@ -304,6 +305,10 @@ func (e *LLMExecutor) Execute(ctx context.Context, input ExecutionInput) (Execut
 
 		log.Printf("[ARDA Runtime] LLM response (iteration=%d): %s", tracker.Iterations(), resp.Content)
 
+		if resp.Usage != nil {
+			metrics.RecordTokenUsage(input.TenantID.String(), input.AgentID.String(), resp.Model, resp.Usage.PromptTokens, resp.Usage.CompletionTokens)
+		}
+
 		if err := tracker.RecordUsage(resp.Usage); err != nil {
 			return ExecutionResult{}, NewPermanentError("token budget exceeded", err)
 		}
@@ -525,6 +530,9 @@ func (e *LLMExecutor) Execute(ctx context.Context, input ExecutionInput) (Execut
 				relConfidence = &confVal
 				relReasonCode = relEval.ReasonCode
 
+				metrics.ReliabilityRequestsTotal.WithLabelValues(input.TenantID.String(), input.AgentID.String(), string(relEval.Decision)).Inc()
+				metrics.ReliabilityConfidenceScore.WithLabelValues(input.TenantID.String(), input.AgentID.String()).Observe(relEval.Confidence)
+
 				switch relEval.Decision {
 				case ReliabilityAllow:
 					// Periodic calibration sampling: every Nth autonomous decision is escalated for active learning calibration
@@ -566,6 +574,7 @@ func (e *LLMExecutor) Execute(ctx context.Context, input ExecutionInput) (Execut
 					}
 					// Otherwise proceed autonomously with Decision
 				case ReliabilityEscalate:
+					metrics.ReliabilityEscalationsTotal.WithLabelValues(input.TenantID.String(), input.AgentID.String(), relEval.ReasonCode).Inc()
 					usage := tracker.TokenUsage()
 					reason := relEval.Reason
 					if reason == "" {

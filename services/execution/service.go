@@ -9,6 +9,7 @@ import (
 
 	ardav1 "github.com/aswinsreeraj/arda/gen/go/arda/v1"
 	"github.com/aswinsreeraj/arda/pkg/agentruntime"
+	"github.com/aswinsreeraj/arda/pkg/metrics"
 	"github.com/aswinsreeraj/arda/pkg/temporal"
 	"github.com/aswinsreeraj/arda/services/gateway/auth"
 	"github.com/aswinsreeraj/arda/services/registry/domain"
@@ -168,6 +169,7 @@ func GenerateWorkflowID(tenantID, agentID uuid.UUID, executionID string) string 
 // exists and belongs to the authorized tenant, preserves exact version pinning, and dispatches the execution
 // workflow to Temporal.
 func (s *Service) SubmitExecution(ctx context.Context, identity auth.Identity, req SubmitExecutionRequest) (*SubmitExecutionResponse, error) {
+	startTime := time.Now().UTC()
 	if identity.TenantID == uuid.Nil {
 		return nil, NewUnauthenticatedError("unauthenticated caller: missing tenant identity in context")
 	}
@@ -335,6 +337,8 @@ func (s *Service) SubmitExecution(ctx context.Context, identity auth.Identity, r
 			}
 		}
 
+		metrics.RecordAgentExecution(identity.TenantID.String(), req.AgentID.String(), string(res.Status), "realtime", time.Since(startTime))
+
 		return &SubmitExecutionResponse{
 			AgentID:          req.AgentID,
 			AgentVersionID:   req.AgentVersionID,
@@ -376,6 +380,8 @@ func (s *Service) SubmitExecution(ctx context.Context, identity auth.Identity, r
 		}
 		return nil, NewUpstreamError("failed to dispatch execution workflow to temporal", err)
 	}
+
+	metrics.RecordAgentExecution(identity.TenantID.String(), req.AgentID.String(), "accepted", "durable", time.Since(startTime))
 
 	return &SubmitExecutionResponse{
 		WorkflowID:     run.GetID(),
