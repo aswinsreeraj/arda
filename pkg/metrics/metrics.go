@@ -9,9 +9,7 @@ import (
 )
 
 var (
-	// =========================================================================
-	// 1. Platform Metrics
-	// =========================================================================
+	// Platform metrics
 
 	// HTTPRequestsTotal counts all HTTP requests received across ARDA services.
 	HTTPRequestsTotal = promauto.NewCounterVec(
@@ -60,9 +58,7 @@ var (
 		[]string{"service"},
 	)
 
-	// =========================================================================
-	// 2. Agent Execution Metrics
-	// =========================================================================
+	// Agent execution metrics
 
 	// AgentExecutionsTotal counts executions partitioned by tenant, agent, status, and mode.
 	AgentExecutionsTotal = promauto.NewCounterVec(
@@ -101,9 +97,7 @@ var (
 		[]string{"workflow_type", "activity_type"},
 	)
 
-	// =========================================================================
-	// 3. Reliability Metrics
-	// =========================================================================
+	// Reliability metrics
 
 	// ReliabilityRequestsTotal counts reliability adjudications by decision.
 	ReliabilityRequestsTotal = promauto.NewCounterVec(
@@ -153,9 +147,7 @@ var (
 		[]string{"tenant_id", "retrieval_mode"},
 	)
 
-	// =========================================================================
-	// 4. Tool Gateway Metrics
-	// =========================================================================
+	// Tool Gateway metrics
 
 	// ToolInvocationsTotal counts all tool invocations processed by the gateway.
 	ToolInvocationsTotal = promauto.NewCounterVec(
@@ -194,9 +186,7 @@ var (
 		[]string{"tenant_id", "tool_name"},
 	)
 
-	// =========================================================================
-	// 5. Resource and Tenant Metrics
-	// =========================================================================
+	// Resource and tenant metrics
 
 	// TenantTokensConsumedTotal tracks cumulative token usage per tenant.
 	TenantTokensConsumedTotal = promauto.NewCounterVec(
@@ -226,9 +216,7 @@ var (
 	)
 )
 
-// =============================================================================
-// Helper Functions
-// =============================================================================
+// Helper functions
 
 // SafeTenantID ensures empty tenant strings are recorded with a bounded label.
 func SafeTenantID(tenantID string) string {

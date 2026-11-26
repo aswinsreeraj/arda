@@ -118,10 +118,6 @@ func StartSpan(ctx context.Context, tracerName, spanName string, opts ...trace.S
 	return Tracer(tracerName).Start(ctx, spanName, opts...)
 }
 
-// -----------------------------------------------------------------------------
-// Temporal OpenTelemetry Interceptor Support
-// -----------------------------------------------------------------------------
-
 // NewTemporalTracingInterceptor returns an interceptor for Temporal client and worker
 // instances to propagate trace context and generate workflow/activity spans.
 func NewTemporalTracingInterceptor() (interceptor.Interceptor, error) {
@@ -129,10 +125,6 @@ func NewTemporalTracingInterceptor() (interceptor.Interceptor, error) {
 		Tracer: otel.GetTracerProvider().Tracer("temporal-sdk-go"),
 	})
 }
-
-// -----------------------------------------------------------------------------
-// W3C TraceContext Propagation: HTTP Headers
-// -----------------------------------------------------------------------------
 
 // InjectHTTPHeaders injects traceparent and baggage from context into HTTP request headers.
 func InjectHTTPHeaders(ctx context.Context, header http.Header) {
@@ -150,9 +142,7 @@ func ExtractHTTPHeaders(ctx context.Context, header http.Header) context.Context
 	return Propagator.Extract(ctx, propagation.HeaderCarrier(header))
 }
 
-// -----------------------------------------------------------------------------
-// W3C TraceContext Propagation: gRPC Metadata
-// -----------------------------------------------------------------------------
+// gRPC metadata propagation
 
 type grpcMetadataCarrier metadata.MD
 
@@ -195,9 +185,7 @@ func ExtractGRPCMetadata(ctx context.Context, md metadata.MD) context.Context {
 	return Propagator.Extract(ctx, grpcMetadataCarrier(md))
 }
 
-// -----------------------------------------------------------------------------
-// W3C TraceContext Propagation: Kafka / Redpanda Message Headers
-// -----------------------------------------------------------------------------
+// Kafka message header propagation
 
 type kafkaHeaderCarrier struct {
 	headers *[]kafka.Header
@@ -258,12 +246,7 @@ func ExtractKafkaHeaders(ctx context.Context, headers []kafka.Header) context.Co
 	return Propagator.Extract(ctx, kafkaHeaderCarrier{headers: &copyHeaders})
 }
 
-// -----------------------------------------------------------------------------
-// Safe Trace Attributes
-// Excludes secrets, API keys, credentials, raw prompts, and sensitive tool parameters.
-// -----------------------------------------------------------------------------
-
-// SpanAttributesBuilder constructs sanitized trace attributes.
+// SpanAttributesBuilder constructs sanitized trace attributes, excluding credentials and prompts.
 type SpanAttributesBuilder struct {
 	attrs []attribute.KeyValue
 }

@@ -14,9 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ============================================================================
-// 1. Structured Output Tests (Valid & Invalid)
-// ============================================================================
+// 1. structured output tests (valid & invalid)
 
 func TestAgentRuntime_StructuredOutput_Valid(t *testing.T) {
 	ctx := context.Background()
@@ -210,9 +208,7 @@ func TestAgentRuntime_StructuredOutput_ExceedsSizeLimit(t *testing.T) {
 	assert.Equal(t, CategoryPermanent, ClassifyError(err))
 }
 
-// ============================================================================
-// 2. LLM Provider Failures and Timeouts
-// ============================================================================
+// 2. llm provider failures and timeouts
 
 func TestAgentRuntime_ProviderFailures_And_Timeouts(t *testing.T) {
 	t.Run("provider returns immediate transient network error", func(t *testing.T) {
@@ -281,9 +277,7 @@ func TestAgentRuntime_ProviderFailures_And_Timeouts(t *testing.T) {
 	})
 }
 
-// ============================================================================
-// 3. Tool Invocation and Tool Response Handling
-// ============================================================================
+// 3. tool invocation and tool response handling
 
 func TestAgentRuntime_ToolInvocation_Lifecycle(t *testing.T) {
 	ctx := context.Background()
@@ -407,9 +401,7 @@ func TestAgentRuntime_ToolInvocation_Lifecycle(t *testing.T) {
 	})
 }
 
-// ============================================================================
-// 4. Budget Enforcement (Iterations & Tokens)
-// ============================================================================
+// 4. budget enforcement (iterations & tokens)
 
 func TestAgentRuntime_BudgetEnforcement(t *testing.T) {
 	ctx := context.Background()
@@ -491,9 +483,7 @@ func TestAgentRuntime_BudgetEnforcement(t *testing.T) {
 	})
 }
 
-// ============================================================================
-// 5. Reliability Service Responses (PASS, ESCALATE, REJECT, Fail-Closed)
-// ============================================================================
+// 5. reliability service responses (pass, escalate, reject, fail-closed)
 
 func TestAgentRuntime_ReliabilityGating_Decisions(t *testing.T) {
 	ctx := context.Background()
@@ -611,9 +601,7 @@ func TestAgentRuntime_ReliabilityGating_Decisions(t *testing.T) {
 	})
 }
 
-// ============================================================================
-// 6. Error Propagation and Classification Tests
-// ============================================================================
+// 6. error propagation and classification tests
 
 func TestAgentRuntime_ErrorPropagation_And_Classification(t *testing.T) {
 	table := []struct {

@@ -240,9 +240,7 @@ func setupE2EEnvironment(t *testing.T, maxReversalGuardrail float64) *e2eEnviron
 	}
 }
 
-// -----------------------------------------------------------------------------
-// Objective 1: Full Execution Path -> Schema-Valid Structured Decision
-// -----------------------------------------------------------------------------
+// Objective 1: full execution path -> schema-valid structured decision
 func TestE2E_FullExecutionPath_StructuredDecision(t *testing.T) {
 	env := setupE2EEnvironment(t, 1000.0)
 	defer env.GatewayServer.Close()
@@ -365,9 +363,7 @@ func TestE2E_FullExecutionPath_StructuredDecision(t *testing.T) {
 	assert.Equal(t, "durable", auditEvents[0].ModeType)
 }
 
-// -----------------------------------------------------------------------------
-// Objective 2: Prohibited Write Blocked by Hard Guardrail Before MCP Server
-// -----------------------------------------------------------------------------
+// Objective 2: prohibited write blocked by hard guardrail before mcp server
 func TestE2E_ProhibitedWrite_BlockedByHardGuardrail(t *testing.T) {
 	// Hard threshold set to $500.0 max reversal
 	env := setupE2EEnvironment(t, 500.0)
@@ -430,9 +426,7 @@ func TestE2E_ProhibitedWrite_BlockedByHardGuardrail(t *testing.T) {
 	assert.Equal(t, "reverse_transaction", events[0].ToolName)
 }
 
-// -----------------------------------------------------------------------------
-// Objective 3: Immutable Version Pinning and Tenant Anti-Forgery / Isolation
-// -----------------------------------------------------------------------------
+// Objective 3: immutable version pinning and tenant anti-forgery / isolation
 func TestE2E_VersionPinningAndTenantIsolation(t *testing.T) {
 	tenantA := uuid.New()
 	tenantB := uuid.New()
@@ -555,9 +549,7 @@ func TestE2E_VersionPinningAndTenantIsolation(t *testing.T) {
 	})
 }
 
-// -----------------------------------------------------------------------------
-// Objective 4: Repeated and Concurrent Tool Invocations & Idempotency Safety
-// -----------------------------------------------------------------------------
+// Objective 4: repeated and concurrent tool invocations & idempotency safety
 func TestE2E_RepeatedAndConcurrentToolInvocations(t *testing.T) {
 	env := setupE2EEnvironment(t, 1000.0)
 	defer env.GatewayServer.Close()
@@ -656,9 +648,7 @@ func TestE2E_RepeatedAndConcurrentToolInvocations(t *testing.T) {
 	// idempotency keys). ARDA does not claim unassisted distributed exactly-once side effects without downstream backend support.
 }
 
-// -----------------------------------------------------------------------------
-// Objective 5: Bounded Agent Iterations and Token Budgets
-// -----------------------------------------------------------------------------
+// Objective 5: bounded agent iterations and token budgets
 func TestE2E_BoundedAgentLoop_BudgetsAndTokenAccounting(t *testing.T) {
 	tenantID := uuid.New()
 	agentID := uuid.New()
@@ -802,9 +792,7 @@ func TestE2E_BoundedAgentLoop_BudgetsAndTokenAccounting(t *testing.T) {
 	})
 }
 
-// -----------------------------------------------------------------------------
-// Objective 6: Audit Completeness and Secret Redaction Across All Outcomes
-// -----------------------------------------------------------------------------
+// Objective 6: audit completeness and secret redaction across all outcomes
 func TestE2E_AuditCompletenessAndSecretRedaction(t *testing.T) {
 	env := setupE2EEnvironment(t, 500.0)
 	defer env.GatewayServer.Close()

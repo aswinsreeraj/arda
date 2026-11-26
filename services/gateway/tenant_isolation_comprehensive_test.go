@@ -181,9 +181,7 @@ func setupTenantIsolationEnv(t *testing.T) *tenantIsolationTestEnv {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// 1. Agent and Agent Version Multi-Tenant Isolation
-// ---------------------------------------------------------------------------
+// 1. agent and agent version multi-tenant isolation
 
 func TestTenantIsolation_AgentsAndVersions(t *testing.T) {
 	env := setupTenantIsolationEnv(t)
@@ -286,9 +284,7 @@ func TestTenantIsolation_AgentsAndVersions(t *testing.T) {
 	assert.Equal(t, http.StatusOK, respPubA.StatusCode)
 }
 
-// ---------------------------------------------------------------------------
-// 2. Execution Dispatch Isolation
-// ---------------------------------------------------------------------------
+// 2. execution dispatch isolation
 
 func TestTenantIsolation_ExecutionDispatch(t *testing.T) {
 	env := setupTenantIsolationEnv(t)
@@ -356,9 +352,7 @@ func TestTenantIsolation_ExecutionDispatch(t *testing.T) {
 		"Tenant B pinned execution must be rejected: %s", string(bodyPinnedB))
 }
 
-// ---------------------------------------------------------------------------
-// 3. Human Review Queue Isolation
-// ---------------------------------------------------------------------------
+// 3. human review queue isolation
 
 func TestTenantIsolation_ReviewCases(t *testing.T) {
 	env := setupTenantIsolationEnv(t)
@@ -425,9 +419,7 @@ func TestTenantIsolation_ReviewCases(t *testing.T) {
 	assert.Equal(t, http.StatusOK, respResA.StatusCode, "Tenant A should resolve case: %s", string(bodyResA))
 }
 
-// ---------------------------------------------------------------------------
-// 4. Tool Registry and Governance Isolation
-// ---------------------------------------------------------------------------
+// 4. tool registry and governance isolation
 
 func TestTenantIsolation_ToolRegistryAndAudit(t *testing.T) {
 	env := setupTenantIsolationEnv(t)
@@ -542,9 +534,7 @@ func TestTenantIsolation_ToolRegistryAndAudit(t *testing.T) {
 	assert.NotContains(t, string(bodyAuditB), "audit-a-1", "Tenant B must never see Tenant A's audit events")
 }
 
-// ---------------------------------------------------------------------------
-// 5. Credential and LLM Configuration Isolation
-// ---------------------------------------------------------------------------
+// 5. credential and llm configuration isolation
 
 func TestTenantIsolation_Credentials(t *testing.T) {
 	env := setupTenantIsolationEnv(t)
@@ -594,9 +584,7 @@ func TestTenantIsolation_Credentials(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, respDelB.StatusCode)
 }
 
-// ---------------------------------------------------------------------------
-// 6. MCP Connection Manager Multi-Tenant Isolation
-// ---------------------------------------------------------------------------
+// 6. mcp connection manager multi-tenant isolation
 
 func TestTenantIsolation_MCPConnectionManager(t *testing.T) {
 	mgr := mcp.NewConnectionManager(mcp.ManagerConfig{AllowLocalhost: true})
@@ -640,9 +628,7 @@ func TestTenantIsolation_MCPConnectionManager(t *testing.T) {
 	assert.Empty(t, listB, "Tenant B must not see foreign connections")
 }
 
-// ---------------------------------------------------------------------------
-// 7. Reliability Gate Endpoint & Header Spoofing Prevention
-// ---------------------------------------------------------------------------
+// 7. reliability gate endpoint & header spoofing prevention
 
 func TestTenantIsolation_ReliabilityGateAntiSpoofing(t *testing.T) {
 	env := setupTenantIsolationEnv(t)

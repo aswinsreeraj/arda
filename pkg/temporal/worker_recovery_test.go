@@ -18,27 +18,17 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-// -----------------------------------------------------------------------------
-// TestWorkerRecovery_GovernedExecution_WorkerTerminationAndRestart
-// Exercises:
-// 1. Starts durable agent execution.
-// 2. Allows workflow to execute governed tool action (reverse_transaction).
-// 3. Worker 1 terminates (worker.Stop()) while workflow is in progress.
-// 4. Worker 2 starts on the exact same task queue (restart).
-// 5. Workflow resumes on Worker 2.
-// 6. Verifies previously completed action was NOT executed twice (call count == 1).
-// -----------------------------------------------------------------------------
+// TestWorkerRecovery_GovernedExecution_WorkerTerminationAndRestart verifies that a workflow
+// interrupted by a worker crash resumes cleanly on a replacement worker without duplicating
+// governed external actions.
 func TestWorkerRecovery_GovernedExecution_WorkerTerminationAndRestart(t *testing.T) {
 	tenantID := uuid.New()
 	agentID := uuid.New()
 	versionID := uuid.New()
 
-	// 1. Setup governed environment with simulated MCP transaction server
 	env := setupGovernedTestEnv(t, tenantID, agentID, versionID, 1000.0)
 
-	// Configure mock LLM behavior:
-	// Turn 1: Invokes reverse_transaction on MCP simulator
-	// Turn 2: Once tool output is in prompt, returns Escalated (requires human review)
+	// Mock LLM: tool execution followed by escalation on subsequent turn
 	env.MockLLM.GenerateFunc = func(ctx context.Context, req agentruntime.LLMRequest) (agentruntime.LLMResponse, error) {
 		if strings.Contains(req.Prompt, "[Tool Result for reverse_transaction]:") {
 			return agentruntime.LLMResponse{
@@ -47,7 +37,6 @@ func TestWorkerRecovery_GovernedExecution_WorkerTerminationAndRestart(t *testing
 			}, nil
 		}
 
-		// Initial turn: call reverse_transaction
 		return agentruntime.LLMResponse{
 			Content: `{"action": "tool_call", "name": "reverse_transaction", "arguments": {"transaction_id": "tx_1001", "amount": 150.0, "reason": "unauthorized billing"}}`,
 			Model:   "mock-tool-caller",
@@ -58,7 +47,6 @@ func TestWorkerRecovery_GovernedExecution_WorkerTerminationAndRestart(t *testing
 	cfg := temporal.ConfigFromEnv()
 	cfg.TaskQueue = taskQueue
 
-	// Connect to local Temporal server or skip cleanly if offline
 	c, err := temporal.NewClient(cfg)
 	if err != nil {
 		t.Skipf("skipping live temporal worker recovery test: connection failed: %v", err)
@@ -73,14 +61,14 @@ func TestWorkerRecovery_GovernedExecution_WorkerTerminationAndRestart(t *testing
 		t.Skipf("skipping live temporal worker recovery test: server not healthy: %v", err)
 	}
 
-	// 2. Initialize and start Worker 1
+	// Start initial worker
 	worker1, err := temporal.NewWorker(cfg, c.RawClient(), temporal.WithAgentRuntime(env.Runtime))
 	require.NoError(t, err)
 
 	err = worker1.Start()
 	require.NoError(t, err, "worker 1 must start successfully")
 
-	// 3. Start durable execution
+	// Start durable execution
 	workflowID := fmt.Sprintf("wf-gov-recovery-%s", uuid.New().String()[:8])
 	input := temporal.AgentExecutionInput{
 		TenantID:       tenantID,
@@ -98,15 +86,14 @@ func TestWorkerRecovery_GovernedExecution_WorkerTerminationAndRestart(t *testing
 	run, err := c.StartAgentExecutionWorkflow(ctx, workflowID, input)
 	require.NoError(t, err)
 
-	// 4. Wait until Worker 1 processes the governed tool call
+	// Await tool execution by Worker 1
 	require.Eventually(t, func() bool {
 		return env.Simulator.CallCount("reverse_transaction") == 1
 	}, 10*time.Second, 100*time.Millisecond, "Worker 1 should execute reverse_transaction on simulator")
 
-	assert.Equal(t, 1, env.Simulator.CallCount("reverse_transaction"),
-		"Worker 1 must have executed reverse_transaction exactly once")
+	assert.Equal(t, 1, env.Simulator.CallCount("reverse_transaction"))
 
-	// Verify invocation record in tool store is completed
+	// Verify invocation record is marked complete in idempotency store
 	invID, err := toolgateway.DeriveInvocationID(workflowID, "reverse_transaction", map[string]any{
 		"transaction_id": "tx_1001",
 		"amount":         150.0,
@@ -119,14 +106,12 @@ func TestWorkerRecovery_GovernedExecution_WorkerTerminationAndRestart(t *testing
 	require.NotNil(t, inv)
 	assert.Equal(t, toolgateway.StatusCompleted, inv.Status)
 
-	// 5. TERMINATE WORKER 1 while execution is paused awaiting human review
+	// Simulate worker crash while workflow waits for human review
 	t.Logf("Simulating worker crash: terminating Worker 1...")
 	worker1.Stop()
-
-	// Verify Worker 1 is stopped by giving time for shutdown
 	time.Sleep(300 * time.Millisecond)
 
-	// 6. RESTART WORKER (Start Worker 2 on the exact same task queue)
+	// Restart: launch Worker 2 on the same task queue
 	t.Logf("Restarting worker: launching Worker 2 on task queue %s...", taskQueue)
 	worker2, err := temporal.NewWorker(cfg, c.RawClient(), temporal.WithAgentRuntime(env.Runtime))
 	require.NoError(t, err)
@@ -135,7 +120,7 @@ func TestWorkerRecovery_GovernedExecution_WorkerTerminationAndRestart(t *testing
 	require.NoError(t, err, "worker 2 must start successfully")
 	defer worker2.Stop()
 
-	// 7. Deliver human review resolution signal to the waiting workflow
+	// Signal human approval to the waiting workflow
 	resolution := temporal.HumanResolutionSignalPayload{
 		CaseID:           "case-recov-01",
 		Decision:         "approve",
@@ -147,7 +132,7 @@ func TestWorkerRecovery_GovernedExecution_WorkerTerminationAndRestart(t *testing
 	err = c.RawClient().SignalWorkflow(ctx, workflowID, "", temporal.HumanReviewSignalName, resolution)
 	require.NoError(t, err, "signaling workflow after worker restart must succeed")
 
-	// 8. Wait for workflow to finish execution on Worker 2
+	// Wait for workflow completion on Worker 2
 	var result temporal.AgentExecutionResult
 	err = run.Get(ctx, &result)
 	require.NoError(t, err, "workflow must resume and complete on Worker 2")
@@ -156,13 +141,11 @@ func TestWorkerRecovery_GovernedExecution_WorkerTerminationAndRestart(t *testing
 	assert.Equal(t, "APPROVE", result.Output["final_decision"])
 	assert.Equal(t, "supervisor_alice", result.Output["reviewer_id"])
 
-	// 9. CRITICAL VERIFICATION: Ensure previously completed action was NOT executed twice
+	// Assert idempotency: tool must not have executed twice
 	assert.Equal(t, 1, env.Simulator.CallCount("reverse_transaction"),
-		"CRITICAL IDEMPOTENCY GUARANTEE: Tool action must NOT be executed twice across worker crash and restart")
+		"Tool action must not be executed twice across worker crash and restart")
 
-	// 10. REPLAY DETERMINISM VERIFICATION:
-	// Use Temporal's WorkflowReplayer to replay the entire completed workflow history from the Temporal cluster.
-	// This formally proves workflow determinism and verifies replay safety.
+	// Replay history to confirm deterministic workflow execution
 	replayer := worker.NewWorkflowReplayer()
 	replayer.RegisterWorkflow(temporal.AgentExecutionWorkflow)
 	err = replayer.ReplayWorkflowExecution(ctx, c.RawClient().WorkflowService(), nil, cfg.Namespace, workflow.Execution{

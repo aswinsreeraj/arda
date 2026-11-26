@@ -106,9 +106,7 @@ func setupSecurityTestGateway(t *testing.T, customAuthHook toolgateway.Authoriza
 	return gw, registry, store, handlers, cfgProvider
 }
 
-// ============================================================================
-// SECTION 1: AUTHORIZATION TESTS
-// ============================================================================
+// Authorization tests
 
 // TestSecurity_AuthorizedToolInvocation verifies that an authorized caller with matching tenant,
 // permitted role, and declared tool access successfully invokes the tool and records an audit event.
@@ -750,9 +748,7 @@ func TestSecurity_UnregisteredOrDisabledTools(t *testing.T) {
 	assert.Equal(t, toolgateway.DenialCodeAgentNotAllowed, respNotAllowed.DenialCode)
 }
 
-// ============================================================================
-// SECTION 2: HARD GUARDRAIL TESTS
-// ============================================================================
+// Hard guardrail tests
 
 // TestGuardrail_WriteOperationsExceedingBusinessLimits tests parameter bounds enforcement.
 func TestGuardrail_WriteOperationsExceedingBusinessLimits(t *testing.T) {
@@ -1269,9 +1265,7 @@ func TestGuardrail_TokenAndIterationBudgetExhaustion(t *testing.T) {
 	})
 }
 
-// ============================================================================
-// SECTION 3: IDEMPOTENCY TESTS
-// ============================================================================
+// Idempotency tests
 
 // TestIdempotency_FirstAndRepeatedInvocation verifies that a repeated call with identical key
 // and arguments returns the cached result without repeating external side effects.
@@ -1589,9 +1583,7 @@ func TestIdempotency_FailedOperationsAndRetryBehavior(t *testing.T) {
 	assert.Equal(t, int32(2), executionAttempts.Load(), "handler call count must not increase on replay")
 }
 
-// ============================================================================
-// SECTION 4: AUDIT TESTS
-// ============================================================================
+// Audit tests
 
 // TestAudit_SuccessfulAndBlockedEvents verifies that both successful and blocked tool calls
 // generate complete, structured audit records with appropriate denial codes.
@@ -1821,9 +1813,7 @@ func TestAudit_ZeroCredentialLeakage(t *testing.T) {
 	}
 }
 
-// ============================================================================
-// SECTION 5: DATABASE-BACKED INTEGRATION TESTS
-// ============================================================================
+// Database-backed integration tests
 
 // TestIntegration_PostgresDatabaseBackedTenantBoundary tests tool registration, invocation,
 // and audit storage with live PostgreSQL database, asserting strict tenant query scoping.

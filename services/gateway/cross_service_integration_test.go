@@ -24,9 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// 1. Cross-Service: Execution Service to Agent Runtime
-// ---------------------------------------------------------------------------
+// 1. cross-service: execution service to agent runtime
 
 func TestCrossService_ExecutionService_To_AgentRuntime(t *testing.T) {
 	tenantID := uuid.New()
@@ -102,9 +100,7 @@ func TestCrossService_ExecutionService_To_AgentRuntime(t *testing.T) {
 	assert.Equal(t, 1500000.0, structuredMap["total_revenue"])
 }
 
-// ---------------------------------------------------------------------------
-// 2. Cross-Service: Agent Runtime to Reliability Service
-// ---------------------------------------------------------------------------
+// 2. cross-service: agent runtime to reliability service
 
 func TestCrossService_AgentRuntime_To_ReliabilityService(t *testing.T) {
 	tenantID := uuid.New()
@@ -200,9 +196,7 @@ func TestCrossService_AgentRuntime_To_ReliabilityService(t *testing.T) {
 	})
 }
 
-// ---------------------------------------------------------------------------
-// 3. Cross-Service: Agent Runtime to Tool Gateway
-// ---------------------------------------------------------------------------
+// 3. cross-service: agent runtime to tool gateway
 
 type customToolHandler struct {
 	execFn func(ctx context.Context, execCtx toolgateway.HandlerExecutionContext, args map[string]any) (map[string]any, error)
@@ -279,9 +273,7 @@ func TestCrossService_AgentRuntime_To_ToolGateway(t *testing.T) {
 	assert.True(t, audits[0].Allowed)
 }
 
-// ---------------------------------------------------------------------------
-// 4. Cross-Service: Tool Gateway to Simulated MCP Server
-// ---------------------------------------------------------------------------
+// 4. cross-service: tool gateway to simulated mcp server
 
 func TestCrossService_ToolGateway_To_SimulatedMCPServer(t *testing.T) {
 	tenantID := uuid.New()
@@ -365,9 +357,7 @@ func TestCrossService_ToolGateway_To_SimulatedMCPServer(t *testing.T) {
 	})
 }
 
-// ---------------------------------------------------------------------------
-// 5. Cross-Service: Human Review Service to Temporal Workflow Signal
-// ---------------------------------------------------------------------------
+// 5. cross-service: human review service to temporal workflow signal
 
 func TestCrossService_ReviewService_To_TemporalWorkflow(t *testing.T) {
 	tenantID := uuid.New()
@@ -443,9 +433,7 @@ func TestCrossService_ReviewService_To_TemporalWorkflow(t *testing.T) {
 	assert.Equal(t, "human-reviewer-9", payload.ReviewerID)
 }
 
-// ---------------------------------------------------------------------------
-// 6. Cross-Service: Transactional Outbox Relay Publishing
-// ---------------------------------------------------------------------------
+// 6. cross-service: transactional outbox relay publishing
 
 func TestCrossService_RedpandaOutboxRelay_Publishing(t *testing.T) {
 	st := reviewstore.NewMemoryStore()

@@ -30,9 +30,7 @@ func testValidConfig(prompt string) domain.Configuration {
 	}
 }
 
-// ============================================================================
-// 1. Agent Creation and Retrieval Tests
-// ============================================================================
+// 1. agent creation and retrieval tests
 
 func TestRegistryService_AgentCreation_And_Retrieval(t *testing.T) {
 	ctx := context.Background()
@@ -240,9 +238,7 @@ func TestRegistryService_AgentCreation_And_Retrieval(t *testing.T) {
 	})
 }
 
-// ============================================================================
-// 2. Version Creation and Sequential Increment Tests
-// ============================================================================
+// 2. version creation and sequential increment tests
 
 func TestRegistryService_VersionCreation_SequentialIncrement(t *testing.T) {
 	ctx := context.Background()
@@ -296,9 +292,7 @@ func TestRegistryService_VersionCreation_SequentialIncrement(t *testing.T) {
 	})
 }
 
-// ============================================================================
-// 3. Publishing and Unpublished Versions Tests
-// ============================================================================
+// 3. publishing and unpublished versions tests
 
 func TestRegistryService_Publishing_And_Drafts(t *testing.T) {
 	ctx := context.Background()
@@ -349,9 +343,7 @@ func TestRegistryService_Publishing_And_Drafts(t *testing.T) {
 	})
 }
 
-// ============================================================================
-// 4. Version Immutability Tests
-// ============================================================================
+// 4. version immutability tests
 
 func TestRegistryService_VersionImmutability(t *testing.T) {
 	ctx := context.Background()
@@ -414,9 +406,7 @@ func TestRegistryService_VersionImmutability(t *testing.T) {
 	})
 }
 
-// ============================================================================
-// 5. Tenant-Scoped Isolation and Boundary Tests
-// ============================================================================
+// 5. tenant-scoped isolation and boundary tests
 
 func TestRegistryService_TenantIsolation_StrictBoundaries(t *testing.T) {
 	ctx := context.Background()

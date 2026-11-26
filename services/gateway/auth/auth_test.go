@@ -39,9 +39,7 @@ func newTestValidator(t *testing.T) *auth.TokenValidator {
 	return v
 }
 
-// ---------------------------------------------------------------------------
-// 1. JWT Configuration & Token Validator Tests
-// ---------------------------------------------------------------------------
+// 1. jwt configuration & token validator tests
 
 func TestJWTConfig_Validation(t *testing.T) {
 	t.Run("empty secret fails closed", func(t *testing.T) {
@@ -293,9 +291,7 @@ func TestTokenValidator_ValidateToken(t *testing.T) {
 	})
 }
 
-// ---------------------------------------------------------------------------
-// 2. AuthenticateMiddleware & Anti-Spoofing Tests
-// ---------------------------------------------------------------------------
+// 2. authenticatemiddleware & anti-spoofing tests
 
 func testWriteError(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
@@ -407,9 +403,7 @@ func TestAuthenticateMiddleware(t *testing.T) {
 	})
 }
 
-// ---------------------------------------------------------------------------
-// 3. RequireActiveTenantMiddleware Tests
-// ---------------------------------------------------------------------------
+// 3. requireactivetenantmiddleware tests
 
 type mockTenantChecker struct {
 	activeMap map[uuid.UUID]bool
@@ -503,9 +497,7 @@ func TestRequireActiveTenantMiddleware(t *testing.T) {
 	})
 }
 
-// ---------------------------------------------------------------------------
-// 4. Role-Based Access Control (RBAC) & Policy Tests
-// ---------------------------------------------------------------------------
+// 4. role-based access control (rbac) & policy tests
 
 func TestRBACPolicy_FullMatrix(t *testing.T) {
 	// 1. AgentDeveloper permissions

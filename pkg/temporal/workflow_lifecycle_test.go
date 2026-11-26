@@ -19,9 +19,7 @@ import (
 	"go.temporal.io/sdk/testsuite"
 )
 
-// -----------------------------------------------------------------------------
-// 1. Successful Durable Execution
-// -----------------------------------------------------------------------------
+// 1. successful durable execution
 func TestWorkflowLifecycle_SuccessfulDurableExecution(t *testing.T) {
 	mockExec := agentruntime.NewMockExecutor()
 	mockExec.Result = agentruntime.ExecutionResult{
@@ -72,9 +70,7 @@ func TestWorkflowLifecycle_SuccessfulDurableExecution(t *testing.T) {
 	require.NotNil(t, result.StructuredOutput)
 }
 
-// -----------------------------------------------------------------------------
-// 2. Activity Retry: Transient Failure Followed by Success
-// -----------------------------------------------------------------------------
+// 2. activity retry: transient failure followed by success
 func TestWorkflowLifecycle_ActivityRetry_TransientSuccess(t *testing.T) {
 	var attempts atomic.Int32
 
@@ -121,9 +117,7 @@ func TestWorkflowLifecycle_ActivityRetry_TransientSuccess(t *testing.T) {
 	assert.Equal(t, float64(3), result.Output["recovered_on_attempt"])
 }
 
-// -----------------------------------------------------------------------------
-// 3. Activity Retry: Exhaustion of Maximum Attempts
-// -----------------------------------------------------------------------------
+// 3. activity retry: exhaustion of maximum attempts
 func TestWorkflowLifecycle_ActivityRetry_Exhaustion(t *testing.T) {
 	var attempts atomic.Int32
 
@@ -156,9 +150,7 @@ func TestWorkflowLifecycle_ActivityRetry_Exhaustion(t *testing.T) {
 	assert.True(t, strings.Contains(err.Error(), "agent activity execution failed"))
 }
 
-// -----------------------------------------------------------------------------
-// 4. Activity Failure: Non-Retryable Error Fails Immediately Without Retry
-// -----------------------------------------------------------------------------
+// 4. activity failure: non-retryable error fails immediately without retry
 func TestWorkflowLifecycle_ActivityFailure_NonRetryableNoLoop(t *testing.T) {
 	var attempts atomic.Int32
 
@@ -191,9 +183,7 @@ func TestWorkflowLifecycle_ActivityFailure_NonRetryableNoLoop(t *testing.T) {
 	assert.True(t, strings.Contains(err.Error(), "PermanentExecutionError") || strings.Contains(err.Error(), "permanent runtime execution failure"))
 }
 
-// -----------------------------------------------------------------------------
-// 5. Activity Timeout
-// -----------------------------------------------------------------------------
+// 5. activity timeout
 func TestWorkflowLifecycle_ActivityTimeout(t *testing.T) {
 	suite := &testsuite.WorkflowTestSuite{}
 	env := suite.NewTestWorkflowEnvironment()
@@ -223,9 +213,7 @@ func TestWorkflowLifecycle_ActivityTimeout(t *testing.T) {
 	assert.True(t, strings.Contains(err.Error(), "activity execution failed") || strings.Contains(err.Error(), "TimeoutError") || strings.Contains(err.Error(), "START_TO_CLOSE"))
 }
 
-// -----------------------------------------------------------------------------
-// 6. Workflow Cancellation During Human Review Wait
-// -----------------------------------------------------------------------------
+// 6. workflow cancellation during human review wait
 func TestWorkflowLifecycle_WorkflowCancellation_DuringWait(t *testing.T) {
 	mockExec := &agentruntime.MockExecutor{
 		Result: agentruntime.ExecutionResult{
@@ -265,9 +253,7 @@ func TestWorkflowLifecycle_WorkflowCancellation_DuringWait(t *testing.T) {
 	assert.True(t, isCanceled, "expected cancellation error, got: %v", err)
 }
 
-// -----------------------------------------------------------------------------
-// 7. Human Review Wait, Resume, and Deduplication
-// -----------------------------------------------------------------------------
+// 7. human review wait, resume, and deduplication
 func TestWorkflowLifecycle_HumanReviewWaitAndResume(t *testing.T) {
 	mockExec := &agentruntime.MockExecutor{
 		Result: agentruntime.ExecutionResult{
@@ -322,9 +308,7 @@ func TestWorkflowLifecycle_HumanReviewWaitAndResume(t *testing.T) {
 	assert.Equal(t, "aud-rec-9901", result.Output["audit_record_id"])
 }
 
-// -----------------------------------------------------------------------------
-// 8. Workflow Failure: Preserves Status and Identifier Mapping
-// -----------------------------------------------------------------------------
+// 8. workflow failure: preserves status and identifier mapping
 func TestWorkflowLifecycle_WorkflowFailure_PreservesIdentity(t *testing.T) {
 	mockExec := &agentruntime.MockExecutor{
 		Err: agentruntime.NewPermanentError("database connection revoked permanently", nil),

@@ -16,9 +16,7 @@ import (
 	"go.temporal.io/sdk/client"
 )
 
-// ============================================================================
-// 1. Realtime (Synchronous) Execution Dispatch Tests
-// ============================================================================
+// 1. realtime (synchronous) execution dispatch tests
 
 func TestExecutionService_RealtimeDispatch_Comprehensive(t *testing.T) {
 	ctx := context.Background()
@@ -182,9 +180,7 @@ func TestExecutionService_RealtimeDispatch_Comprehensive(t *testing.T) {
 	})
 }
 
-// ============================================================================
-// 2. Durable (Asynchronous) Execution Dispatch Tests
-// ============================================================================
+// 2. durable (asynchronous) execution dispatch tests
 
 func TestExecutionService_DurableDispatch_Comprehensive(t *testing.T) {
 	ctx := context.Background()
@@ -272,9 +268,7 @@ func TestExecutionService_DurableDispatch_Comprehensive(t *testing.T) {
 	})
 }
 
-// ============================================================================
-// 3. Agent Version Pinning and Validation Tests
-// ============================================================================
+// 3. agent version pinning and validation tests
 
 func TestExecutionService_VersionPinning_And_Validation(t *testing.T) {
 	ctx := context.Background()
@@ -413,9 +407,7 @@ func TestExecutionService_VersionPinning_And_Validation(t *testing.T) {
 	})
 }
 
-// ============================================================================
-// 4. Duplicate Executions and Idempotency Key Handling
-// ============================================================================
+// 4. duplicate executions and idempotency key handling
 
 func TestExecutionService_DuplicateExecution_And_Idempotency(t *testing.T) {
 	ctx := context.Background()
@@ -520,9 +512,7 @@ func TestExecutionService_DuplicateExecution_And_Idempotency(t *testing.T) {
 	})
 }
 
-// ============================================================================
-// 5. Execution Status Transitions Matrix Tests
-// ============================================================================
+// 5. execution status transitions matrix tests
 
 func TestExecutionService_StatusTransitions_TableDriven(t *testing.T) {
 	identity, agentID, versionID := defaultTestContext()
