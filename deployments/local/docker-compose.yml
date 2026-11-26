@@ -129,17 +129,30 @@ services:
       retries: 10
       start_period: 5s
 
-  promtail:
-    image: grafana/promtail:3.0.0
-    container_name: arda-promtail
+  alloy:
+    image: grafana/alloy:v1.22.0
+    container_name: arda-alloy
     restart: unless-stopped
-    command: -config.file=/etc/promtail/config.yml
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    ports:
+      - "127.0.0.1:${ALLOY_PORT:-12345}:12345"
     volumes:
-      - ./observability/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
       - ../../../.arda-runtime/logs:/var/log/arda:ro
+      - alloy_data:/var/lib/alloy/data
     depends_on:
       loki:
         condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/12345 && printf \"GET /-/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q \"200 OK\" <&3'" ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
 
   tempo:
     image: grafana/tempo:2.4.1
@@ -201,6 +214,8 @@ volumes:
     name: arda_prometheus_data
   loki_data:
     name: arda_loki_data
+  alloy_data:
+    name: arda_alloy_data
   tempo_data:
     name: arda_tempo_data
   grafana_data:

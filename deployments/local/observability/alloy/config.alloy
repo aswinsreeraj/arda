@@ -1,0 +1,53 @@
+local.file_match "arda_logs" {
+	path_targets = [{
+		__path__ = "/var/log/arda/*.log",
+		job      = "arda",
+	}]
+	sync_period = "5s"
+}
+
+loki.source.file "arda_services" {
+	targets    = local.file_match.arda_logs.targets
+	forward_to = [loki.process.arda_services.receiver]
+}
+
+loki.process "arda_services" {
+	forward_to = [loki.write.default.receiver]
+
+	stage.json {
+		expressions = {
+			environment  = "environment",
+			execution_id = "execution_id",
+			level        = "level",
+			message      = "message",
+			service      = "service",
+			tenant_id    = "tenant_id",
+			timestamp    = "timestamp",
+			trace_id     = "trace_id",
+			workflow_id  = "workflow_id",
+		}
+	}
+
+	stage.labels {
+		values = {
+			environment  = null,
+			execution_id = null,
+			level        = null,
+			service      = null,
+			tenant_id    = null,
+			trace_id     = null,
+			workflow_id  = null,
+		}
+	}
+
+	stage.timestamp {
+		source = "timestamp"
+		format = "RFC3339Nano"
+	}
+}
+
+loki.write "default" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}
