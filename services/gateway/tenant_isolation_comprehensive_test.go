@@ -282,6 +282,9 @@ func TestTenantIsolation_AgentsAndVersions(t *testing.T) {
 	// Step 12: Tenant A Reviewer publishes the version successfully
 	respPubA, _ := doRequest(env.server, "POST", "/api/v1/agents/"+agentIDA+"/versions/"+versionIDA+"/publish", revTokenA, nil, nil)
 	assert.Equal(t, http.StatusOK, respPubA.StatusCode)
+
+	t.Logf("[ISOLATION] Agents & Versions: Tenant A (%s) created agent=%s version=%s; Tenant B (%s) cross-tenant GET/LIST/PUT/PUBLISH/DELETE blocked (HTTP %d)",
+		tenantA.String()[:8], agentIDA[:8], versionIDA[:8], tenantB.String()[:8], respGetB.StatusCode)
 }
 
 // 2. execution dispatch isolation
@@ -350,6 +353,9 @@ func TestTenantIsolation_ExecutionDispatch(t *testing.T) {
 	respPinnedB, bodyPinnedB := doRequest(env.server, "POST", "/api/v1/agents/"+agentIDA+"/execute", devTokenB, nil, pinnedPayload)
 	assert.Equal(t, http.StatusNotFound, respPinnedB.StatusCode,
 		"Tenant B pinned execution must be rejected: %s", string(bodyPinnedB))
+
+	t.Logf("[ISOLATION] Execution Dispatch: Tenant A (%s) dispatched HTTP %d; Tenant B (%s) unpinned & version-pinned execution rejected (HTTP %d/%d)",
+		tenantA.String()[:8], respExecA.StatusCode, tenantB.String()[:8], respExecB.StatusCode, respPinnedB.StatusCode)
 }
 
 // 3. human review queue isolation
@@ -417,6 +423,9 @@ func TestTenantIsolation_ReviewCases(t *testing.T) {
 	// 6. Tenant A Reviewer resolves own case -> succeeds
 	respResA, bodyResA := doRequest(env.server, "POST", "/api/v1/reviews/"+caseIDA+"/resolve", revTokenA, nil, resolvePayload)
 	assert.Equal(t, http.StatusOK, respResA.StatusCode, "Tenant A should resolve case: %s", string(bodyResA))
+
+	t.Logf("[ISOLATION] Review Queue: Tenant A (%s) resolved %s (HTTP %d); Tenant B (%s) GET/LIST/RESOLVE blocked (HTTP %d)",
+		tenantA.String()[:8], caseIDA, respResA.StatusCode, tenantB.String()[:8], respResB.StatusCode)
 }
 
 // 4. tool registry and governance isolation
@@ -532,6 +541,9 @@ func TestTenantIsolation_ToolRegistryAndAudit(t *testing.T) {
 	assert.Equal(t, http.StatusOK, respAuditB.StatusCode)
 	assert.Contains(t, string(bodyAuditB), "audit-b-1")
 	assert.NotContains(t, string(bodyAuditB), "audit-a-1", "Tenant B must never see Tenant A's audit events")
+
+	t.Logf("[ISOLATION] Tool Registry & Audit: Tenant B cross-tenant GET/PUT/ENABLE/DELETE on tool=%s rejected (HTTP %d); audit queries strictly partitioned (audit-a-1 vs audit-b-1)",
+		toolIDA[:8], respGetToolB.StatusCode)
 }
 
 // 5. credential and llm configuration isolation
@@ -582,6 +594,9 @@ func TestTenantIsolation_Credentials(t *testing.T) {
 
 	respDelB, _ := doRequest(env.server, "DELETE", "/api/v1/credentials/"+credIDA, adminTokenB, nil, nil)
 	assert.Equal(t, http.StatusNotFound, respDelB.StatusCode)
+
+	t.Logf("[ISOLATION] Vault Credentials: Tenant A (%s) stored openai key id=%s; Tenant B (%s) GET/LIST/VERIFY/DELETE blocked (HTTP %d)",
+		tenantA.String()[:8], credIDA[:8], tenantB.String()[:8], respGetB.StatusCode)
 }
 
 // 6. mcp connection manager multi-tenant isolation
@@ -618,14 +633,17 @@ func TestTenantIsolation_MCPConnectionManager(t *testing.T) {
 	assert.Equal(t, "internal-erp-conn", listA[0].ID)
 
 	// 4. Cross-Tenant Isolation: Tenant B CANNOT retrieve Tenant A's MCP connection
-	gotB, err := mgr.GetConnection(ctx, tenantB, "internal-erp-conn")
-	assert.ErrorIs(t, err, mcp.ErrConnectionNotFound, "Tenant B must not access Tenant A's MCP connection")
+	gotB, getErrB := mgr.GetConnection(ctx, tenantB, "internal-erp-conn")
+	assert.ErrorIs(t, getErrB, mcp.ErrConnectionNotFound, "Tenant B must not access Tenant A's MCP connection")
 	assert.Nil(t, gotB)
 
 	// 5. Cross-Tenant Isolation: Tenant B listing is empty (does not expose Tenant A's connection)
 	listB, err := mgr.ListConnections(ctx, tenantB)
 	require.NoError(t, err)
 	assert.Empty(t, listB, "Tenant B must not see foreign connections")
+
+	t.Logf("[ISOLATION] MCP Connection Pool: Tenant A (%s) connection=%s; Tenant B (%s) GetConnection -> %v, ListConnections -> 0 entries",
+		tenantA.String()[:8], gotA.ID, tenantB.String()[:8], getErrB)
 }
 
 // 7. reliability gate endpoint & header spoofing prevention
@@ -666,4 +684,7 @@ func TestTenantIsolation_ReliabilityGateAntiSpoofing(t *testing.T) {
 	// The upstream gate request MUST be evaluated for Tenant A (the JWT identity), NOT Tenant B (the spoofed header)
 	assert.Equal(t, tenantA.String(), recordedTenantInGate,
 		"Tenant identity must originate exclusively from validated JWT claims, ignoring spoofed client header")
+
+	t.Logf("[ISOLATION] Reliability Gate Anti-Spoofing: caller JWT=%s sent spoofed X-Tenant-ID=%s; upstream GateRequest received tenant_id=%s",
+		tenantA.String()[:8], tenantB.String()[:8], recordedTenantInGate[:8])
 }

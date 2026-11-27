@@ -118,7 +118,9 @@ func Benchmark_SuccessfulRead(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 
-	for i := 0; i < b.N; i++ {
+	i := 0
+
+	for b.Loop() {
 		execID := fmt.Sprintf("bench-read-%d", i)
 		resp, err := gw.ExecuteTool(ctx, agentruntime.ToolExecutionRequest{
 			TenantID:       tenantID,
@@ -133,6 +135,7 @@ func Benchmark_SuccessfulRead(b *testing.B) {
 		if err != nil || !resp.Allowed {
 			b.Fatalf("read invocation failed on iteration %d: err=%v, allowed=%v, denial=%s", i, err, resp.Allowed, resp.DenialCode)
 		}
+		i++
 	}
 }
 
@@ -145,7 +148,9 @@ func Benchmark_SuccessfulWrite(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 
-	for i := 0; i < b.N; i++ {
+	i := 0
+
+	for b.Loop() {
 		txID := fmt.Sprintf("tx_bench_write_%d", i)
 		execID := fmt.Sprintf("bench-write-%d", i)
 		sim.AddTransaction(simulator.Transaction{
@@ -172,6 +177,7 @@ func Benchmark_SuccessfulWrite(b *testing.B) {
 		if err != nil || !resp.Allowed {
 			b.Fatalf("write invocation failed on iteration %d: err=%v, allowed=%v, denial=%s", i, err, resp.Allowed, resp.DenialCode)
 		}
+		i++
 	}
 }
 
@@ -184,8 +190,9 @@ func Benchmark_GuardrailDenial(b *testing.B) {
 
 	b.ResetTimer()
 	b.ReportAllocs()
+	i := 0
 
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		execID := fmt.Sprintf("bench-guardrail-%d", i)
 		resp, err := gw.ExecuteTool(ctx, agentruntime.ToolExecutionRequest{
 			TenantID:       tenantID,
@@ -205,5 +212,6 @@ func Benchmark_GuardrailDenial(b *testing.B) {
 		if resp.Allowed || resp.DenialCode != toolgateway.DenialCodeGuardrailDenied {
 			b.Fatalf("expected guardrail denial on iteration %d: allowed=%v, denial=%s", i, resp.Allowed, resp.DenialCode)
 		}
+		i++
 	}
 }
