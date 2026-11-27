@@ -77,12 +77,13 @@ services:
       start_period: 30s
 
   temporal-ui:
-    image: temporalio/ui:2.26.2
+    image: temporalio/ui:2.58.1
     container_name: arda-temporal-ui
     restart: unless-stopped
     environment:
       - TEMPORAL_ADDRESS=temporal:7233
-      - TEMPORAL_CORS_ORIGINS=http://127.0.0.1:8233
+      - TEMPORAL_CORS_ORIGINS=http://localhost:8233,http://127.0.0.1:8233
+      - TEMPORAL_CSRF_COOKIE_INSECURE=true
     ports:
       - "127.0.0.1:${TEMPORAL_UI_PORT:-8233}:8080"
     depends_on:
