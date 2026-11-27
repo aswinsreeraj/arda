@@ -18,9 +18,11 @@ datasources:
     jsonData:
       derivedFields:
         - datasourceUid: tempo
-          matcherRegex: '(?:trace_id|traceId)[\":= ]+([a-f0-9]{32})'
+          matcherType: regex
+          matcherRegex: '(?:trace_id|traceId|TraceID)[":= ]+([a-f0-9]{32})'
           name: TraceID
           url: '$${__value.raw}'
+          urlDisplayLabel: 'Open in Tempo'
 
   - name: Tempo
     type: tempo
@@ -36,7 +38,7 @@ datasources:
         filterBySpanID: false
         filterByTraceID: true
         customQuery: true
-        query: '{job="arda"} |= "$${__trace.id}"'
+        query: '{job="arda"} |= "$${__span.traceId}"'
       serviceMap:
         datasourceUid: prometheus
       nodeGraph:
