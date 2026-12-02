@@ -81,6 +81,7 @@ func main() {
 		log.Fatalf("Failed to initialize database: %v", err)
 	}
 	defer db.Close()
+	db.RegisterMetrics("gateway")
 
 	// Initialize OpenTelemetry distributed tracing and service availability
 	_, shutdownTracer, _ := telemetry.InitTracer(telemetry.Config{
@@ -126,11 +127,27 @@ func main() {
 		host = "0.0.0.0"
 	}
 	addr := fmt.Sprintf("%s:%s", host, port)
+	httpMux := http.NewServeMux()
+	httpMux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := db.Ping(ctx); err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"status":"not_ready","error":"database unavailable"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ready"}`))
+	})
+	httpMux.Handle("/", server.Handler)
+
 	httpServer := &http.Server{
 		Addr:         addr,
-		Handler:      server.Handler,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
+		Handler:      httpMux,
+		ReadTimeout:  15 * time.Second,
+		WriteTimeout: 60 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
 

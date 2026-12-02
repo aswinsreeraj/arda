@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"database/sql"
 	"strconv"
 	"time"
 
@@ -214,6 +215,27 @@ var (
 		},
 		[]string{"topic", "status"},
 	)
+
+	// Database health & latency metrics
+
+	// DBPingDurationSeconds observes database connectivity check latency.
+	DBPingDurationSeconds = promauto.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Name:    "arda_db_ping_duration_seconds",
+			Help:    "Duration of database ping/health checks in seconds.",
+			Buckets: []float64{0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5},
+		},
+		[]string{"service"},
+	)
+
+	// DBPingFailuresTotal tracks failed database ping/health checks.
+	DBPingFailuresTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "arda_db_ping_failures_total",
+			Help: "Total failed database connectivity checks.",
+		},
+		[]string{"service"},
+	)
 )
 
 // Helper functions
@@ -282,4 +304,66 @@ func SetServiceUp(service string, up bool) {
 		val = 1.0
 	}
 	ServiceUp.WithLabelValues(service).Set(val)
+}
+
+// ObserveDBPing records latency and failure counts for database readiness pings.
+func ObserveDBPing(service string, duration time.Duration, err error) {
+	if service == "" {
+		service = "unknown"
+	}
+	DBPingDurationSeconds.WithLabelValues(service).Observe(duration.Seconds())
+	if err != nil {
+		DBPingFailuresTotal.WithLabelValues(service).Inc()
+	}
+}
+
+type dbPoolCollector struct {
+	service  string
+	db       *sql.DB
+	maxOpen  *prometheus.Desc
+	open     *prometheus.Desc
+	inUse    *prometheus.Desc
+	idle     *prometheus.Desc
+	waitCnt  *prometheus.Desc
+	waitSecs *prometheus.Desc
+}
+
+func (c *dbPoolCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- c.maxOpen
+	ch <- c.open
+	ch <- c.inUse
+	ch <- c.idle
+	ch <- c.waitCnt
+	ch <- c.waitSecs
+}
+
+func (c *dbPoolCollector) Collect(ch chan<- prometheus.Metric) {
+	stats := c.db.Stats()
+	ch <- prometheus.MustNewConstMetric(c.maxOpen, prometheus.GaugeValue, float64(stats.MaxOpenConnections), c.service)
+	ch <- prometheus.MustNewConstMetric(c.open, prometheus.GaugeValue, float64(stats.OpenConnections), c.service)
+	ch <- prometheus.MustNewConstMetric(c.inUse, prometheus.GaugeValue, float64(stats.InUse), c.service)
+	ch <- prometheus.MustNewConstMetric(c.idle, prometheus.GaugeValue, float64(stats.Idle), c.service)
+	ch <- prometheus.MustNewConstMetric(c.waitCnt, prometheus.CounterValue, float64(stats.WaitCount), c.service)
+	ch <- prometheus.MustNewConstMetric(c.waitSecs, prometheus.CounterValue, stats.WaitDuration.Seconds(), c.service)
+}
+
+// RegisterDBPoolCollector registers a Prometheus collector exporting sql.DB pool statistics.
+func RegisterDBPoolCollector(service string, db *sql.DB) {
+	if db == nil {
+		return
+	}
+	if service == "" {
+		service = "unknown"
+	}
+	collector := &dbPoolCollector{
+		service:  service,
+		db:       db,
+		maxOpen:  prometheus.NewDesc("arda_db_pool_max_open_connections", "Configured maximum open DB connections.", []string{"service"}, nil),
+		open:     prometheus.NewDesc("arda_db_pool_open_connections", "Current number of established DB connections.", []string{"service"}, nil),
+		inUse:    prometheus.NewDesc("arda_db_pool_in_use_connections", "Current number of in-use DB connections.", []string{"service"}, nil),
+		idle:     prometheus.NewDesc("arda_db_pool_idle_connections", "Current number of idle DB connections.", []string{"service"}, nil),
+		waitCnt:  prometheus.NewDesc("arda_db_pool_wait_count_total", "Total number of connections waited for.", []string{"service"}, nil),
+		waitSecs: prometheus.NewDesc("arda_db_pool_wait_duration_seconds_total", "Total time blocked waiting for a DB connection in seconds.", []string{"service"}, nil),
+	}
+	_ = prometheus.Register(collector)
 }

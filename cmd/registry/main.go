@@ -31,6 +31,7 @@ func main() {
 		log.Fatalf("Failed to initialize database: %v", err)
 	}
 	defer db.Close()
+	db.RegisterMetrics("registry")
 
 	// Initialize OpenTelemetry distributed tracing and service availability
 	_, shutdownTracer, _ := telemetry.InitTracer(telemetry.Config{
@@ -49,11 +50,18 @@ func main() {
 	regSvc := service.NewRegistryService(regStore)
 
 	// 1. Start gRPC Server
+	grpcHost := os.Getenv("GRPC_HOST")
+	if grpcHost == "" {
+		grpcHost = os.Getenv("HOST")
+	}
+	if grpcHost == "" {
+		grpcHost = "0.0.0.0"
+	}
 	grpcPort := os.Getenv("GRPC_PORT")
 	if grpcPort == "" {
 		grpcPort = "50051"
 	}
-	grpcAddr := fmt.Sprintf("127.0.0.1:%s", grpcPort)
+	grpcAddr := fmt.Sprintf("%s:%s", grpcHost, grpcPort)
 	grpcLis, err := net.Listen("tcp", grpcAddr)
 	if err != nil {
 		log.Fatalf("Failed to listen on gRPC %s: %v", grpcAddr, err)
@@ -67,8 +75,24 @@ func main() {
 		}
 	}()
 
-	// 2. Start HTTP Server for local development/compatibility
+	// 2. Start HTTP Server for local development/compatibility, metrics, and probes
 	server := registry.NewServer(db.DB, nil)
+	httpMux := http.NewServeMux()
+	httpMux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := db.Ping(ctx); err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"status":"not_ready","error":"database unavailable"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ready"}`))
+	})
+	httpMux.Handle("/", server.Handler)
+
 	host := os.Getenv("HOST")
 	if host == "" {
 		host = "0.0.0.0"
@@ -76,7 +100,7 @@ func main() {
 	addr := fmt.Sprintf("%s:%s", host, port)
 	httpServer := &http.Server{
 		Addr:         addr,
-		Handler:      server.Handler,
+		Handler:      httpMux,
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 10 * time.Second,
 		IdleTimeout:  60 * time.Second,

@@ -1,0 +1,14 @@
+.git
+.gitignore
+.env
+.env.*
+bin/
+dist/
+dev-ui/
+deployments/
+docs/
+scripts/manual/
+*.log
+*.test
+coverage.out
+coverage.html

@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	ardav1 "github.com/aswinsreeraj/arda/gen/go/arda/v1"
 	"github.com/aswinsreeraj/arda/pkg/agentruntime"
@@ -83,7 +84,7 @@ func main() {
 	log.Printf("  Task Queue:       %s", cfg.TaskQueue)
 	log.Printf("  Registry Address: %s", *registryAddrFlag)
 
-	// Expose Prometheus metrics endpoint on port 9091
+	// Expose Prometheus metrics and health probes on port 9091
 	metricsPort := os.Getenv("METRICS_PORT")
 	if metricsPort == "" {
 		metricsPort = "9091"
@@ -94,6 +95,20 @@ func main() {
 		metrics.SetServiceUp("worker", true)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	})
+	var readinessDB *database.DB
+	metricsMux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+		if readinessDB != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if err := readinessDB.Ping(ctx); err != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"status":"not_ready","error":"database unavailable"}`))
+				return
+			}
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ready"}`))
 	})
 	go func() {
 		metrics.SetServiceUp("worker", true)
@@ -203,6 +218,8 @@ func main() {
 	if err != nil {
 		log.Printf("WARN: Database connection failed: %v", err)
 	} else {
+		readinessDB = db
+		db.RegisterMetrics("worker")
 		defer db.Close()
 	}
 
@@ -343,7 +360,15 @@ func main() {
 
 	// Initialize ReviewServiceClient so escalated executions create review cases
 	var reviewClient ardav1.ReviewServiceClient
-	if db != nil {
+	if reviewAddr := strings.TrimSpace(os.Getenv("REVIEW_GRPC_ADDR")); reviewAddr != "" {
+		revProxyClient, err := proxy.NewReviewClient(reviewAddr)
+		if err != nil {
+			log.Fatalf("FATAL: Failed to connect to Review gRPC at %s: %v", reviewAddr, err)
+		}
+		defer revProxyClient.Close()
+		reviewClient = revProxyClient.Client()
+		log.Printf("  Review Service:   gRPC connected (%s)", reviewAddr)
+	} else if db != nil {
 		revStore := reviewstore.NewPostgresStore(db.DB)
 		var signaler reviewservice.TemporalSignaler
 		if tempClient, err := temporal.NewClient(cfg); err == nil {

@@ -19,7 +19,7 @@ DB_PORT="${POSTGRES_PORT:-5432}"
 DB_NAME="${POSTGRES_DB:-arda}"
 DB_USER="${POSTGRES_USER:-arda_user}"
 DB_PASSWORD="${POSTGRES_PASSWORD:-arda_password}"
-DATABASE_URL="${DATABASE_URL:-postgres://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=disable}"
+DATABASE_URL="${DATABASE_DIRECT_URL:-${DATABASE_URL:-postgres://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=disable}}"
 MIGRATIONS_DIR="${REPO_ROOT}/migrations"
 
 usage() {
