@@ -14,7 +14,6 @@ import (
 	"github.com/aswinsreeraj/arda/pkg/agentruntime"
 	"github.com/aswinsreeraj/arda/pkg/database"
 	"github.com/aswinsreeraj/arda/pkg/mcp"
-	"github.com/aswinsreeraj/arda/pkg/mcp/simulator"
 	"github.com/aswinsreeraj/arda/pkg/metrics"
 	"github.com/aswinsreeraj/arda/pkg/platformconfig"
 	"github.com/aswinsreeraj/arda/pkg/telemetry"
@@ -26,7 +25,6 @@ import (
 	gatewayhttp "github.com/aswinsreeraj/arda/services/gateway/http"
 	"github.com/aswinsreeraj/arda/services/gateway/proxy"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
@@ -208,25 +206,14 @@ func main() {
 			if vaultClient != nil {
 				mcpCredResolver, _ = mcp.NewVaultCredentialResolver(vaultClient)
 			}
-			mcpManager := mcp.NewConnectionManager(mcp.ManagerConfig{
-				AllowLocalhost:     true,
-				CredentialResolver: mcpCredResolver,
-			})
-			sim := simulator.NewTransactionSimulator(uuid.Nil)
-			_ = mcpManager.RegisterInProcessServer("mcp-tx-conn", uuid.Nil, sim.Server())
-
-			handlers := toolgateway.NewHandlerRegistry()
-			handlers.Register("mcp:mcp-tx-conn:get_transaction", mcp.NewToolHandler(mcpManager, "mcp-tx-conn", "get_transaction"))
-			handlers.Register("mcp:mcp-tx-conn:reverse_transaction", mcp.NewToolHandler(mcpManager, "mcp-tx-conn", "reverse_transaction"))
-			handlers.SetDynamicFallback(func(id string) toolgateway.ToolHandler {
-				if strings.HasPrefix(id, "mcp:") {
-					connID, toolName, ok := mcp.ParseHandlerID(id)
-					if ok {
-						return mcp.NewToolHandler(mcpManager, connID, toolName)
-					}
-				}
-				return nil
-			})
+			var mcpManager *mcp.ConnectionManager
+			var handlers *toolgateway.HandlerRegistry
+			if db != nil {
+				mcpManager, handlers = mcp.NewRuntimeToolSetup(db.DB, mcpCredResolver)
+			} else {
+				mcpManager, handlers = mcp.NewRuntimeToolSetup(nil, mcpCredResolver)
+			}
+			_ = mcpManager
 
 			guardrail := toolgateway.NewCompositeGuardrail(
 				toolgateway.NewDestructiveOperationGuardrail(),

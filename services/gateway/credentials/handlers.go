@@ -12,8 +12,9 @@ import (
 
 // Handler handles HTTP requests for credential management.
 type Handler struct {
-	svc      *Service
-	writeErr func(w http.ResponseWriter, status int, code, message string)
+	svc             *Service
+	writeErr        func(w http.ResponseWriter, status int, code, message string)
+	onMCPInvalidate func(tenantID uuid.UUID, connID string)
 }
 
 // NewHandler creates a new credentials HTTP handler.
@@ -22,6 +23,11 @@ func NewHandler(svc *Service, writeErr func(w http.ResponseWriter, status int, c
 		svc:      svc,
 		writeErr: writeErr,
 	}
+}
+
+// SetMCPInvalidator registers a callback invoked when an MCP credential is created or updated.
+func (h *Handler) SetMCPInvalidator(fn func(tenantID uuid.UUID, connID string)) {
+	h.onMCPInvalidate = fn
 }
 
 func (h *Handler) getTenantID(c *gin.Context) (uuid.UUID, bool) {
@@ -50,6 +56,10 @@ func (h *Handler) CreateCredentialHandler(c *gin.Context) {
 	if err != nil {
 		h.writeErr(c.Writer, http.StatusBadRequest, "VALIDATION_FAILED", err.Error())
 		return
+	}
+
+	if h.onMCPInvalidate != nil && cred.Category == CategoryMCP && cred.Provider != "" {
+		h.onMCPInvalidate(tenantID, cred.Provider)
 	}
 
 	c.JSON(http.StatusCreated, cred)

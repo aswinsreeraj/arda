@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aswinsreeraj/arda/pkg/mcp"
 	"github.com/aswinsreeraj/arda/pkg/toolgateway"
 	"github.com/aswinsreeraj/arda/services/gateway/auth"
 	"github.com/gin-gonic/gin"
@@ -15,9 +16,10 @@ import (
 
 // ToolsHandler handles administrative and governance HTTP endpoints for tool definitions and audit logs.
 type ToolsHandler struct {
-	registry toolgateway.ToolRegistry
-	store    toolgateway.Store
-	writeErr func(w http.ResponseWriter, status int, code, message string)
+	registry        toolgateway.ToolRegistry
+	store           toolgateway.Store
+	writeErr        func(w http.ResponseWriter, status int, code, message string)
+	onMCPInvalidate func(tenantID uuid.UUID, connID string)
 }
 
 // NewToolsHandler creates a new ToolsHandler.
@@ -26,6 +28,21 @@ func NewToolsHandler(registry toolgateway.ToolRegistry, store toolgateway.Store,
 		registry: registry,
 		store:    store,
 		writeErr: writeErr,
+	}
+}
+
+// SetMCPInvalidator registers a callback invoked when an MCP server metadata record is created, updated, or deleted.
+func (h *ToolsHandler) SetMCPInvalidator(fn func(tenantID uuid.UUID, connID string)) {
+	h.onMCPInvalidate = fn
+}
+
+func (h *ToolsHandler) invalidateIfServerMeta(tenantID uuid.UUID, handlerID string) {
+	if h.onMCPInvalidate == nil {
+		return
+	}
+	connID, toolName, ok := mcp.ParseHandlerID(strings.TrimSpace(handlerID))
+	if ok && toolName == mcp.ServerMetaToolSuffix {
+		h.onMCPInvalidate(tenantID, connID)
 	}
 }
 
@@ -51,11 +68,15 @@ func (h *ToolsHandler) RegisterToolHandler(c *gin.Context) {
 		return
 	}
 
-	// Restrict MCP server metadata registration to company admins only
-	if strings.HasSuffix(strings.TrimSpace(req.HandlerID), ":__server_meta__") {
+	// Restrict MCP server metadata registration to company admins and validate SSRF/schema rules
+	if strings.HasSuffix(strings.TrimSpace(req.HandlerID), ":"+mcp.ServerMetaToolSuffix) {
 		identity, ok := auth.IdentityFromContext(c.Request.Context())
 		if !ok || identity.Role != auth.RoleCompanyAdmin {
 			h.writeErr(c.Writer, http.StatusForbidden, "FORBIDDEN", "only company admins can register MCP servers")
+			return
+		}
+		if _, err := mcp.ValidateServerMetaDescription(req.Description, mcp.AllowLocalhostFromEnv()); err != nil {
+			h.writeErr(c.Writer, http.StatusBadRequest, "VALIDATION_FAILED", err.Error())
 			return
 		}
 	}
@@ -72,6 +93,8 @@ func (h *ToolsHandler) RegisterToolHandler(c *gin.Context) {
 		h.writeErr(c.Writer, http.StatusBadRequest, "REGISTRATION_FAILED", err.Error())
 		return
 	}
+
+	h.invalidateIfServerMeta(tenantID, tool.HandlerID)
 
 	c.JSON(http.StatusCreated, tool)
 }
@@ -141,6 +164,21 @@ func (h *ToolsHandler) UpdateToolHandler(c *gin.Context) {
 		return
 	}
 
+	if existing, err := h.registry.GetTool(c.Request.Context(), tenantID, id); err == nil &&
+		strings.HasSuffix(strings.TrimSpace(existing.HandlerID), ":"+mcp.ServerMetaToolSuffix) {
+		identity, ok := auth.IdentityFromContext(c.Request.Context())
+		if !ok || identity.Role != auth.RoleCompanyAdmin {
+			h.writeErr(c.Writer, http.StatusForbidden, "FORBIDDEN", "only company admins can modify MCP servers")
+			return
+		}
+		if updates.Description != nil {
+			if _, err := mcp.ValidateServerMetaDescription(*updates.Description, mcp.AllowLocalhostFromEnv()); err != nil {
+				h.writeErr(c.Writer, http.StatusBadRequest, "VALIDATION_FAILED", err.Error())
+				return
+			}
+		}
+	}
+
 	tool, err := h.registry.UpdateTool(c.Request.Context(), tenantID, id, updates)
 	if err != nil {
 		if errors.Is(err, toolgateway.ErrToolNotFound) {
@@ -154,6 +192,8 @@ func (h *ToolsHandler) UpdateToolHandler(c *gin.Context) {
 		h.writeErr(c.Writer, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
+
+	h.invalidateIfServerMeta(tenantID, tool.HandlerID)
 
 	c.JSON(http.StatusOK, tool)
 }
@@ -205,6 +245,8 @@ func (h *ToolsHandler) DeleteToolHandler(c *gin.Context) {
 		return
 	}
 
+	existing, _ := h.registry.GetTool(c.Request.Context(), tenantID, id)
+
 	if err := h.registry.DeleteTool(c.Request.Context(), tenantID, id); err != nil {
 		if errors.Is(err, toolgateway.ErrToolNotFound) {
 			h.writeErr(c.Writer, http.StatusNotFound, "NOT_FOUND", "tool not found")
@@ -212,6 +254,10 @@ func (h *ToolsHandler) DeleteToolHandler(c *gin.Context) {
 		}
 		h.writeErr(c.Writer, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
+	}
+
+	if existing != nil {
+		h.invalidateIfServerMeta(tenantID, existing.HandlerID)
 	}
 
 	c.Status(http.StatusNoContent)

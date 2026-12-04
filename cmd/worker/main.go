@@ -17,7 +17,6 @@ import (
 	"github.com/aswinsreeraj/arda/pkg/agentruntime"
 	"github.com/aswinsreeraj/arda/pkg/database"
 	"github.com/aswinsreeraj/arda/pkg/mcp"
-	"github.com/aswinsreeraj/arda/pkg/mcp/simulator"
 	"github.com/aswinsreeraj/arda/pkg/metrics"
 	"github.com/aswinsreeraj/arda/pkg/platformconfig"
 	"github.com/aswinsreeraj/arda/pkg/telemetry"
@@ -28,7 +27,6 @@ import (
 	reviewgrpc "github.com/aswinsreeraj/arda/services/review/grpc"
 	reviewservice "github.com/aswinsreeraj/arda/services/review/service"
 	reviewstore "github.com/aswinsreeraj/arda/services/review/store"
-	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -236,65 +234,19 @@ func main() {
 	}
 	toolRegistry := toolgateway.NewRegistry(toolStore)
 
-	// Initialize MCP Connection Manager with local simulator fallback and Vault credential resolver
+	// Initialize MCP Connection Manager with local simulator fallback, DB metadata loader, and Vault credential resolver
 	var mcpCredResolver mcp.CredentialResolver
 	if vaultClient != nil {
 		mcpCredResolver, _ = mcp.NewVaultCredentialResolver(vaultClient)
 	}
-	mcpManager := mcp.NewConnectionManager(mcp.ManagerConfig{
-		AllowLocalhost:     true,
-		CredentialResolver: mcpCredResolver,
-	})
-	sim := simulator.NewTransactionSimulator(uuid.Nil)
-	_ = mcpManager.RegisterInProcessServer("mcp-tx-conn", uuid.Nil, sim.Server())
-
-	// Register Obsidian MCP connection definition
-	obsidianEndpoint := os.Getenv("OBSIDIAN_MCP_ENDPOINT")
-	if obsidianEndpoint == "" {
-		obsidianEndpoint = "https://127.0.0.1:27124/mcp"
-	}
-	obsidianConn := mcp.ConnectionDefinition{
-		ID:            "obsidian-mcp",
-		TenantID:      uuid.Nil,
-		ServerName:    "obsidian-mcp",
-		Endpoint:      obsidianEndpoint,
-		Transport:     mcp.TransportStreamableHTTP,
-		CredentialRef: "secret:credentials/mcp/obsidian-mcp#access_token",
-	}
-	if conn, err := mcpManager.RegisterConnection(context.Background(), obsidianConn); err != nil {
-		log.Printf("ERROR: Failed to register global obsidian-mcp connection: %v", err)
-	} else {
-		log.Printf("Successfully registered global MCP connection: %s", conn.ID)
-	}
-
-	// Register Obsidian connection for all active tenants in DB
+	var mcpManager *mcp.ConnectionManager
+	var handlers *toolgateway.HandlerRegistry
 	if db != nil {
-		var tenantIDs []uuid.UUID
-		if err := db.DB.Table("tenants").Pluck("id", &tenantIDs).Error; err == nil {
-			for _, tid := range tenantIDs {
-				tConn := obsidianConn
-				tConn.TenantID = tid
-				if _, err := mcpManager.RegisterConnection(context.Background(), tConn); err != nil {
-					log.Printf("WARN: Failed to register obsidian-mcp connection for tenant %s: %v", tid, err)
-				} else {
-					log.Printf("Successfully registered MCP connection: %s for tenant %s", tConn.ID, tid)
-				}
-			}
-		}
+		mcpManager, handlers = mcp.NewRuntimeToolSetup(db.DB, mcpCredResolver)
+	} else {
+		mcpManager, handlers = mcp.NewRuntimeToolSetup(nil, mcpCredResolver)
 	}
-
-	handlers := toolgateway.NewHandlerRegistry()
-	handlers.Register("mcp:mcp-tx-conn:get_transaction", mcp.NewToolHandler(mcpManager, "mcp-tx-conn", "get_transaction"))
-	handlers.Register("mcp:mcp-tx-conn:reverse_transaction", mcp.NewToolHandler(mcpManager, "mcp-tx-conn", "reverse_transaction"))
-	handlers.SetDynamicFallback(func(id string) toolgateway.ToolHandler {
-		if strings.HasPrefix(id, "mcp:") {
-			connID, toolName, ok := mcp.ParseHandlerID(id)
-			if ok {
-				return mcp.NewToolHandler(mcpManager, connID, toolName)
-			}
-		}
-		return nil
-	})
+	_ = mcpManager
 
 	guardrail := toolgateway.NewCompositeGuardrail(
 		toolgateway.NewDestructiveOperationGuardrail(),

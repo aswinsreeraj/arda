@@ -233,3 +233,93 @@ func TestToolsAPI_AuditEvents(t *testing.T) {
 	assert.Equal(t, "echo_tool", events[0].ToolName)
 	assert.True(t, events[0].Allowed)
 }
+
+func TestToolsAPI_MCPServerMetadataValidationAndInvalidation(t *testing.T) {
+	t.Setenv("MCP_ALLOW_LOCALHOST", "false")
+
+	val, err := auth.NewTokenValidator(getTestConfig())
+	require.NoError(t, err)
+
+	store := toolgateway.NewMemoryStore()
+	registry := toolgateway.NewRegistry(store)
+	toolsHandler := gatewayhttp.NewToolsHandler(registry, store, gatewayhttp.WriteErrorResponse)
+
+	var invalidated []string
+	toolsHandler.SetMCPInvalidator(func(tid uuid.UUID, connID string) {
+		invalidated = append(invalidated, tid.String()+":"+connID)
+	})
+
+	gw := gatewayhttp.NewGateway(gatewayhttp.GatewayConfig{
+		JWTValidator: val,
+		RateLimiter:  ratelimit.NewLimiter(ratelimit.Config{Enabled: false}),
+		ToolsHandler: toolsHandler,
+	})
+	ts := httptest.NewServer(gw)
+	t.Cleanup(ts.Close)
+
+	tenantID := uuid.New()
+	adminToken := issueUserToken(t, val, tenantID, auth.RoleCompanyAdmin)
+	devToken := issueUserToken(t, val, tenantID, auth.RoleAgentDeveloper)
+
+	metaBody := func(desc string) map[string]any {
+		return map[string]any{
+			"name":           "mcp_server_ext-crm",
+			"description":    desc,
+			"classification": "read",
+			"input_schema":   map[string]any{"type": "object"},
+			"handler_id":     "mcp:ext-crm:__server_meta__",
+		}
+	}
+
+	// Non-admin cannot register an MCP server metadata record.
+	resp, _ := doRequest(ts, "POST", "/api/v1/tools", devToken, nil, metaBody(`{"name":"CRM","transport":"streamable_http","endpoint":"https://mcp.example.com/mcp"}`))
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+
+	// Invalid JSON or missing required fields are rejected.
+	resp, _ = doRequest(ts, "POST", "/api/v1/tools", adminToken, nil, metaBody(`not-json`))
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	resp, _ = doRequest(ts, "POST", "/api/v1/tools", adminToken, nil, metaBody(`{"name":"CRM","transport":"websocket","endpoint":"https://mcp.example.com/mcp"}`))
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	// SSRF targets (loopback, RFC1918, cluster DNS, cloud metadata) are rejected when MCP_ALLOW_LOCALHOST=false.
+	for _, ssrfEP := range []string{
+		"http://127.0.0.1:8080/mcp",
+		"http://10.0.0.5:8080/mcp",
+		"http://169.254.169.254/latest/meta-data",
+		"http://arda-gateway.arda.svc.cluster.local/mcp",
+	} {
+		payload := metaBody(`{"name":"Bad","transport":"streamable_http","endpoint":"` + ssrfEP + `"}`)
+		resp, _ = doRequest(ts, "POST", "/api/v1/tools", adminToken, nil, payload)
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "expected 400 for SSRF endpoint %s", ssrfEP)
+	}
+
+	// Valid external HTTPS MCP server registers and triggers cache invalidation.
+	resp, respBytes := doRequest(ts, "POST", "/api/v1/tools", adminToken, nil, metaBody(`{"name":"CRM","transport":"streamable_http","endpoint":"https://mcp.example.com/mcp"}`))
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	var created toolgateway.ToolDefinition
+	require.NoError(t, json.Unmarshal(respBytes, &created))
+	require.Len(t, invalidated, 1)
+	assert.Equal(t, tenantID.String()+":ext-crm", invalidated[0])
+
+	// Non-admin cannot modify `:__server_meta__`.
+	badDesc := `{"name":"CRM","transport":"streamable_http","endpoint":"https://mcp2.example.com/mcp"}`
+	resp, _ = doRequest(ts, "PUT", "/api/v1/tools/"+created.ID, devToken, nil, map[string]any{"description": badDesc})
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+
+	// Update with SSRF endpoint is rejected.
+	ssrfUpdate := `{"name":"CRM","transport":"streamable_http","endpoint":"http://192.168.1.20/mcp"}`
+	resp, _ = doRequest(ts, "PUT", "/api/v1/tools/"+created.ID, adminToken, nil, map[string]any{"description": ssrfUpdate})
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	// Valid update succeeds and invalidates connection cache again.
+	validUpdate := `{"name":"CRM v2","transport":"streamable_http","endpoint":"https://mcp2.example.com/mcp"}`
+	resp, _ = doRequest(ts, "PUT", "/api/v1/tools/"+created.ID, adminToken, nil, map[string]any{"description": validUpdate})
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Len(t, invalidated, 2)
+
+	// Deleting `:__server_meta__` invalidates cached MCP connection as well.
+	resp, _ = doRequest(ts, "DELETE", "/api/v1/tools/"+created.ID, adminToken, nil, nil)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+	require.Len(t, invalidated, 3)
+}

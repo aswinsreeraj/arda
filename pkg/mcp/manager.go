@@ -24,12 +24,25 @@ import (
 const (
 	DefaultTimeout          = 10 * time.Second
 	DefaultMaxResponseBytes = 64 * 1024 // 64KB
+	clientCacheTTL          = 2 * time.Minute
 )
+
+// ConnectionLoader resolves a tenant-scoped MCP connection definition dynamically (e.g., from PostgreSQL).
+type ConnectionLoader func(ctx context.Context, tenantID uuid.UUID, connectionID string) (*ConnectionDefinition, error)
 
 // ManagerConfig configures the MCP Connection Manager.
 type ManagerConfig struct {
 	CredentialResolver CredentialResolver
+	ConnectionLoader   ConnectionLoader
 	AllowLocalhost     bool
+}
+
+type cachedClientEntry struct {
+	client        *client.Client
+	endpoint      string
+	transport     TransportType
+	credentialRef string
+	cachedAt      time.Time
 }
 
 // ConnectionManager manages tenant-scoped MCP connections, tool discovery, and tool dispatch.
@@ -37,8 +50,9 @@ type ConnectionManager struct {
 	mu               sync.RWMutex
 	connections      map[string]ConnectionDefinition
 	inProcessServers map[string]*server.MCPServer
-	clientCache      map[string]*client.Client
+	clientCache      map[string]cachedClientEntry
 	credResolver     CredentialResolver
+	loader           ConnectionLoader
 	allowLocalhost   bool
 }
 
@@ -47,8 +61,9 @@ func NewConnectionManager(cfg ManagerConfig) *ConnectionManager {
 	return &ConnectionManager{
 		connections:      make(map[string]ConnectionDefinition),
 		inProcessServers: make(map[string]*server.MCPServer),
-		clientCache:      make(map[string]*client.Client),
+		clientCache:      make(map[string]cachedClientEntry),
 		credResolver:     cfg.CredentialResolver,
+		loader:           cfg.ConnectionLoader,
 		allowLocalhost:   cfg.AllowLocalhost,
 	}
 }
@@ -123,11 +138,9 @@ func (m *ConnectionManager) RegisterInProcessServer(connID string, tenantID uuid
 }
 
 // GetConnection retrieves an active connection definition scoped strictly to the tenant,
-// falling back to a shared system-level connection (uuid.Nil) if present.
+// falling back to a shared system-level connection (uuid.Nil) or dynamic ConnectionLoader if configured.
 func (m *ConnectionManager) GetConnection(ctx context.Context, tenantID uuid.UUID, id string) (*ConnectionDefinition, error) {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-
 	key := fmt.Sprintf("%s:%s", tenantID, id)
 	conn, ok := m.connections[key]
 	if !ok {
@@ -137,11 +150,53 @@ func (m *ConnectionManager) GetConnection(ctx context.Context, tenantID uuid.UUI
 			ok = true
 		}
 	}
-	if !ok {
+	m.mu.RUnlock()
+
+	if ok {
+		c := conn
+		return &c, nil
+	}
+
+	if m.loader == nil || tenantID == uuid.Nil {
 		return nil, ErrConnectionNotFound
 	}
-	c := conn
-	return &c, nil
+
+	loaded, err := m.loader(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if loaded == nil {
+		return nil, ErrConnectionNotFound
+	}
+	if err := loaded.Validate(); err != nil {
+		return nil, err
+	}
+	if loaded.Transport != TransportInProcess {
+		if err := ValidateEndpoint(loaded.Endpoint, m.allowLocalhost); err != nil {
+			return nil, err
+		}
+	}
+	if loaded.Timeout <= 0 {
+		loaded.Timeout = DefaultTimeout
+	}
+	if loaded.MaxResponseBytes <= 0 {
+		loaded.MaxResponseBytes = DefaultMaxResponseBytes
+	}
+	return loaded, nil
+}
+
+// InvalidateConnection closes and evicts any cached MCP client for a tenant connection ID.
+func (m *ConnectionManager) InvalidateConnection(tenantID uuid.UUID, id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := fmt.Sprintf("%s:%s", tenantID, id)
+	if entry, exists := m.clientCache[key]; exists {
+		if entry.client != nil {
+			_ = entry.client.Close()
+		}
+		delete(m.clientCache, key)
+	}
 }
 
 // ListConnections lists all connections for an authenticated tenant.
@@ -169,8 +224,10 @@ func (m *ConnectionManager) CloseConnection(ctx context.Context, tenantID uuid.U
 		return ErrConnectionNotFound
 	}
 
-	if cli, exists := m.clientCache[key]; exists {
-		_ = cli.Close()
+	if entry, exists := m.clientCache[key]; exists {
+		if entry.client != nil {
+			_ = entry.client.Close()
+		}
 		delete(m.clientCache, key)
 	}
 
@@ -189,15 +246,22 @@ func (m *ConnectionManager) getOrCreateClient(ctx context.Context, conn Connecti
 	key := fmt.Sprintf("%s:%s", effectiveTenantID, conn.ID)
 
 	m.mu.RLock()
-	cachedClient, ok := m.clientCache[key]
+	cachedEntry, ok := m.clientCache[key]
 	inProcServer := m.inProcessServers[key]
 	if inProcServer == nil && conn.TenantID == uuid.Nil {
 		inProcServer = m.inProcessServers[fmt.Sprintf("%s:%s", uuid.Nil, conn.ID)]
 	}
 	m.mu.RUnlock()
 
-	if ok && cachedClient != nil {
-		return cachedClient, nil
+	if ok && cachedEntry.client != nil &&
+		cachedEntry.endpoint == conn.Endpoint &&
+		cachedEntry.transport == conn.Transport &&
+		cachedEntry.credentialRef == conn.CredentialRef &&
+		(conn.Transport == TransportInProcess || time.Since(cachedEntry.cachedAt) < clientCacheTTL) {
+		return cachedEntry.client, nil
+	}
+	if ok && cachedEntry.client != nil {
+		m.InvalidateConnection(effectiveTenantID, conn.ID)
 	}
 
 	var cli *client.Client
@@ -225,11 +289,17 @@ func (m *ConnectionManager) getOrCreateClient(ctx context.Context, conn Connecti
 		}
 
 		tr := &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+			TLSClientConfig:       &tls.Config{InsecureSkipVerify: m.allowLocalhost},
+			TLSHandshakeTimeout:   conn.Timeout,
+			ResponseHeaderTimeout: conn.Timeout,
 		}
 		httpClient := &http.Client{
 			Transport: tr,
-			Timeout:   conn.Timeout,
+		}
+		if conn.Transport != TransportSSE {
+			// StreamableHTTP uses discrete request/response calls bounded by conn.Timeout;
+			// SSE keeps a persistent GET stream open across tool calls so cannot use Client.Timeout.
+			httpClient.Timeout = conn.Timeout
 		}
 
 		if conn.Transport == TransportSSE {
@@ -270,7 +340,23 @@ func (m *ConnectionManager) getOrCreateClient(ctx context.Context, conn Connecti
 	initCtx, cancel := context.WithTimeout(ctx, conn.Timeout)
 	defer cancel()
 
-	if err := cli.Start(initCtx); err != nil {
+	if conn.Transport == TransportSSE {
+		// SSE.Start ties its background stream GET request to the Start context, so it must outlive initCtx.
+		startErrCh := make(chan error, 1)
+		go func() {
+			startErrCh <- cli.Start(context.Background())
+		}()
+		select {
+		case err := <-startErrCh:
+			if err != nil {
+				_ = cli.Close()
+				return nil, fmt.Errorf("%w: failed to start mcp client: %v", ErrConnectionUnavailable, err)
+			}
+		case <-initCtx.Done():
+			_ = cli.Close()
+			return nil, fmt.Errorf("%w: failed to start mcp client: %v", ErrConnectionUnavailable, initCtx.Err())
+		}
+	} else if err := cli.Start(initCtx); err != nil {
 		_ = cli.Close()
 		return nil, fmt.Errorf("%w: failed to start mcp client: %v", ErrConnectionUnavailable, err)
 	}
@@ -281,7 +367,13 @@ func (m *ConnectionManager) getOrCreateClient(ctx context.Context, conn Connecti
 	}
 
 	m.mu.Lock()
-	m.clientCache[key] = cli
+	m.clientCache[key] = cachedClientEntry{
+		client:        cli,
+		endpoint:      conn.Endpoint,
+		transport:     conn.Transport,
+		credentialRef: conn.CredentialRef,
+		cachedAt:      time.Now(),
+	}
 	m.mu.Unlock()
 
 	return cli, nil
