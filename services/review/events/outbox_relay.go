@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/aswinsreeraj/arda/services/review/store"
@@ -16,6 +18,7 @@ type OutboxRelay struct {
 	producer     EventProducer
 	batchSize    int
 	pollInterval time.Duration
+	pollDisabled bool
 	onPublished  func(topic string, payload []byte)
 }
 
@@ -52,6 +55,49 @@ func WithPollInterval(interval time.Duration) RelayOption {
 			r.pollInterval = interval
 		}
 	}
+}
+
+// WithDisableBackgroundPolling disables the background polling loop while
+// preserving synchronous Flush calls on commit.
+func WithDisableBackgroundPolling() RelayOption {
+	return func(r *OutboxRelay) {
+		r.pollDisabled = true
+	}
+}
+
+// ParsePollIntervalOption parses an OUTBOX_POLL_INTERVAL value (e.g. "5m", "0", "off")
+// into a RelayOption. Empty input returns a nil option (retaining the 1s default).
+func ParsePollIntervalOption(raw string) (RelayOption, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	switch strings.ToLower(trimmed) {
+	case "0", "off", "false", "disabled":
+		return WithDisableBackgroundPolling(), nil
+	}
+	d, err := time.ParseDuration(trimmed)
+	if err != nil {
+		return nil, fmt.Errorf("invalid OUTBOX_POLL_INTERVAL %q: %w", raw, err)
+	}
+	if d <= 0 {
+		return WithDisableBackgroundPolling(), nil
+	}
+	return WithPollInterval(d), nil
+}
+
+// PollOptionsFromEnv returns RelayOptions configured from OUTBOX_POLL_INTERVAL,
+// logging a warning and falling back to the default interval on invalid values.
+func PollOptionsFromEnv() []RelayOption {
+	opt, err := ParsePollIntervalOption(os.Getenv("OUTBOX_POLL_INTERVAL"))
+	if err != nil {
+		log.Printf("WARN: %v; using default outbox poll interval", err)
+		return nil
+	}
+	if opt == nil {
+		return nil
+	}
+	return []RelayOption{opt}
 }
 
 // WithOnPublished registers an optional callback invoked after an outbox event
@@ -101,7 +147,16 @@ func (r *OutboxRelay) Flush(ctx context.Context) (int, error) {
 }
 
 // Start begins the background relay polling loop until ctx is canceled.
+// If background polling is disabled, it performs one startup Flush and returns.
 func (r *OutboxRelay) Start(ctx context.Context) {
+	if r.pollDisabled || r.pollInterval <= 0 {
+		if _, err := r.Flush(ctx); err != nil {
+			log.Printf("OutboxRelay startup flush error: %v", err)
+		}
+		log.Printf("OutboxRelay background polling disabled (synchronous flush on commit remains active)")
+		return
+	}
+
 	ticker := time.NewTicker(r.pollInterval)
 	defer ticker.Stop()
 

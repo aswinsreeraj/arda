@@ -102,7 +102,7 @@ func main() {
 
 	// 4. Store and Outbox Relay
 	revStore := reviewstore.NewPostgresStore(db.DB)
-	outboxRelay := reviewevents.NewOutboxRelay(revStore, producer)
+	outboxRelay := reviewevents.NewOutboxRelay(revStore, producer, reviewevents.PollOptionsFromEnv()...)
 
 	relayCtx, relayCancel := context.WithCancel(context.Background())
 	defer relayCancel()

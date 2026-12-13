@@ -201,10 +201,14 @@ func NewServer(cfg Config, db *gorm.DB) (*Server, error) {
 		} else {
 			producer = reviewevents.NewMockProducer()
 		}
+		relayOpts := append(
+			[]reviewevents.RelayOption{reviewevents.WithOnPublished(wsHub.BroadcastRawEvent)},
+			reviewevents.PollOptionsFromEnv()...,
+		)
 		outboxRelay = reviewevents.NewOutboxRelay(
 			revStore,
 			producer,
-			reviewevents.WithOnPublished(wsHub.BroadcastRawEvent),
+			relayOpts...,
 		)
 		var signaler reviewservice.TemporalSignaler
 		if tempClient != nil {

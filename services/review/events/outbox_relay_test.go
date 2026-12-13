@@ -238,3 +238,76 @@ func TestRedpanda_LivePublishAndConsume(t *testing.T) {
 
 	assert.True(t, found, "expected published message to be consumed from live Redpanda")
 }
+
+func TestOutboxRelay_DisableBackgroundPolling(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	memStore := store.NewMemoryStore()
+	mockProd := events.NewMockProducer()
+
+	// Seed an initial pending event to verify startup flush still runs
+	require.NoError(t, memStore.SaveOutboxEvent(ctx, &store.OutboxEventModel{
+		ID:        uuid.New().String(),
+		TenantID:  uuid.New(),
+		EventType: events.EventTypeReviewCreated,
+		Topic:     events.TopicReviewResolved,
+		Payload:   map[string]any{"case_id": "case_startup"},
+		Status:    "PENDING",
+		CreatedAt: time.Now().UTC(),
+	}))
+
+	opt, err := events.ParsePollIntervalOption("0")
+	require.NoError(t, err)
+	require.NotNil(t, opt)
+
+	relay := events.NewOutboxRelay(memStore, mockProd, opt)
+
+	doneCh := make(chan struct{})
+	go func() {
+		relay.Start(ctx)
+		close(doneCh)
+	}()
+
+	select {
+	case <-doneCh:
+		// Start should return immediately once startup flush completes
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("expected Start to return immediately when background polling is disabled")
+	}
+
+	assert.Len(t, mockProd.GetPublished(), 1)
+
+	// Events saved afterwards should not be polled in the background
+	require.NoError(t, memStore.SaveOutboxEvent(ctx, &store.OutboxEventModel{
+		ID:        uuid.New().String(),
+		TenantID:  uuid.New(),
+		EventType: events.EventTypeReviewCreated,
+		Topic:     events.TopicReviewResolved,
+		Payload:   map[string]any{"case_id": "case_later"},
+		Status:    "PENDING",
+		CreatedAt: time.Now().UTC(),
+	}))
+	time.Sleep(50 * time.Millisecond)
+	assert.Len(t, mockProd.GetPublished(), 1)
+}
+
+func TestParsePollIntervalOption(t *testing.T) {
+	opt, err := events.ParsePollIntervalOption("")
+	require.NoError(t, err)
+	assert.Nil(t, opt)
+
+	for _, disableVal := range []string{"0", "0s", "off", "FALSE", "disabled"} {
+		opt, err := events.ParsePollIntervalOption(disableVal)
+		require.NoError(t, err, "value=%s", disableVal)
+		require.NotNil(t, opt, "value=%s", disableVal)
+	}
+
+	opt, err = events.ParsePollIntervalOption("5m")
+	require.NoError(t, err)
+	require.NotNil(t, opt)
+
+	opt, err = events.ParsePollIntervalOption("not-a-duration")
+	require.Error(t, err)
+	assert.Nil(t, opt)
+}
